@@ -631,6 +631,73 @@ function updateRowModifiedVisual(rowIdx) {
   if (dot) dot.style.visibility = mod ? "visible" : "hidden";
 }
 
+function copyPartPath(rowIdx, event) {
+  if (event) event.stopPropagation();
+  const file = STATE.files[rowIdx];
+  if (!file || !file.filepath) return;
+  const pathText = file.filepath;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(pathText).catch(() => {});
+  } else {
+    const tmp = document.createElement("textarea");
+    tmp.value = pathText;
+    tmp.style.position = "fixed";
+    tmp.style.opacity = "0";
+    document.body.appendChild(tmp);
+    tmp.select();
+    try {
+      document.execCommand("copy");
+    } catch (_) {}
+    document.body.removeChild(tmp);
+  }
+  showToast(t("toastPathCopied", { path: pathText }), "success");
+}
+
+async function revealPartInExplorer(rowIdx, event) {
+  if (event) event.stopPropagation();
+  const file = STATE.files[rowIdx];
+  if (!file || !file.filepath) return;
+  try {
+    const res = await fetch("/api/reveal-in-explorer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filepath: file.filepath })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(t("toastRevealErr", { msg: data.error || "Error" }), "error");
+    }
+  } catch (err) {
+    showToast(t("toastConnErr", { msg: err.message }), "error");
+  }
+}
+
+async function openPartInSolidWorks(rowIdx, event) {
+  if (event) event.stopPropagation();
+  const file = STATE.files[rowIdx];
+  if (!file || !file.filepath) return;
+  try {
+    const res = await fetch("/api/open-in-solidworks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filepath: file.filepath })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(t("toastOpenSwErr", { msg: data.error || "Error" }), "error");
+      if (data.sw_missing) {
+        STATE.swInstalled = false;
+        updateSwPill();
+        showSwMissingModal();
+      }
+      return;
+    }
+    showToast(t("toastOpenedInSw", { name: file.filename }), "success");
+  } catch (err) {
+    showToast(t("toastConnErr", { msg: err.message }), "error");
+  }
+}
+
 /* ---------------- Table Rendering & Drag-and-Drop ---------------- */
 
 function renderTable() {
@@ -700,9 +767,39 @@ function renderTable() {
           <span class="row-mod-dot" style="visibility:${mod ? "visible" : "hidden"}"></span>
         </div>
       </td>
-      <td class="col-file"><span class="file-cell-text" title="${escapeHtml(
-        file.filepath
-      )}">${escapeHtml(file.filename)}${errBadge}</span></td>`;
+      <td class="col-file">
+        <div class="file-cell-wrap">
+          <span class="file-cell-text" title="${escapeHtml(
+            file.filepath
+          )}">${escapeHtml(file.filename)}${errBadge}</span>
+          <div class="file-row-actions">
+            <button type="button" class="btn-row-action" title="${escapeHtml(
+              t("btnCopyPathTitle") + ": " + file.filepath
+            )}" onclick="copyPartPath(${rIdx}, event)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+            <button type="button" class="btn-row-action" title="${escapeHtml(
+              t("btnRevealFolderTitle")
+            )}" onclick="revealPartInExplorer(${rIdx}, event)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </button>
+            <button type="button" class="btn-row-action btn-open-sw" title="${escapeHtml(
+              t("btnOpenInSwTitle")
+            )}" onclick="openPartInSolidWorks(${rIdx}, event)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                <line x1="12" y1="22.08" x2="12" y2="12"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </td>`;
 
     STATE.columns.forEach((col, cIdx) => {
       const val = file.props[col] ?? "";

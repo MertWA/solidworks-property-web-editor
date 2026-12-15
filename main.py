@@ -1,5 +1,6 @@
 import os
 import socket
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -14,6 +15,7 @@ import pystray
 from sw_service import (
     check_solidworks_installed,
     get_sw_app,
+    open_part_in_solidworks,
     read_part_properties,
     write_part_properties,
 )
@@ -336,12 +338,46 @@ def api_save():
         if ok:
             success_count += 1
         else:
-            failed.append({"filename": filename, "reason": msg})
+            failed.append({"filename": filename, "filepath": filepath, "reason": msg})
 
     return jsonify({
         "success_count": success_count,
         "failed": failed,
     })
+
+
+@app.route("/api/open-in-solidworks", methods=["POST"])
+def api_open_in_solidworks():
+    data = request.get_json(silent=True) or {}
+    filepath = str(data.get("filepath") or "").strip()
+    if not filepath or not os.path.isfile(filepath):
+        return jsonify({"error": f"File not found: {filepath}"}), 400
+
+    try:
+        sw = get_sw_app()
+    except Exception as e:
+        return jsonify({
+            "error": f"Could not connect to SolidWorks: {e}",
+            "sw_missing": not check_solidworks_installed().get("installed", False),
+        }), 500
+
+    ok, msg = open_part_in_solidworks(sw, filepath)
+    if not ok:
+        return jsonify({"error": msg}), 400
+    return jsonify({"ok": True, "message": msg})
+
+
+@app.route("/api/reveal-in-explorer", methods=["POST"])
+def api_reveal_in_explorer():
+    data = request.get_json(silent=True) or {}
+    filepath = str(data.get("filepath") or "").strip()
+    if not filepath or not os.path.exists(filepath):
+        return jsonify({"error": f"File not found: {filepath}"}), 400
+
+    norm_path = os.path.normpath(filepath)
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", norm_path])
+    return jsonify({"ok": True, "filepath": norm_path})
 
 
 def is_port_in_use(host: str, port: int) -> bool:

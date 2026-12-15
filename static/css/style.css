@@ -544,8 +544,16 @@ tbody tr.row-modified td.col-file {
   border-left: 3px solid #fbbf24;
 }
 
+.file-cell-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 0 0;
+}
+
 .file-cell-text {
-  padding: 7px 10px;
+  padding: 7px 6px 7px 10px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12.5px;
   color: #e2e8f0;
@@ -553,6 +561,52 @@ tbody tr.row-modified td.col-file {
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.file-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 0.12s ease;
+}
+
+tbody tr:hover .file-row-actions {
+  opacity: 1;
+}
+
+.btn-row-action {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.75);
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.btn-row-action svg {
+  width: 12px;
+  height: 12px;
+}
+
+.btn-row-action:hover {
+  color: #f8fafc;
+  border-color: #60a5fa;
+  background: #1e293b;
+}
+
+.btn-row-action.btn-open-sw:hover {
+  color: #38bdf8;
+  border-color: #38bdf8;
 }
 
 .file-err-badge {

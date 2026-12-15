@@ -88,40 +88,144 @@ def get_sw_app():
     return sw
 
 
+def _normalize_path(filepath: str) -> str:
+    return os.path.normcase(os.path.abspath(filepath))
+
+
+def _get_doc_path(doc) -> str:
+    try:
+        path = doc.GetPathName
+        if callable(path):
+            path = path()
+        return str(path or "")
+    except Exception:
+        return ""
+
+
+def _get_doc_title(doc) -> str:
+    try:
+        title = doc.GetTitle
+        if callable(title):
+            title = title()
+        return str(title or "")
+    except Exception:
+        return ""
+
+
+def _open_or_get_part_doc(sw, filepath: str, silent: bool = True) -> tuple[object | None, bool, str | None]:
+    """
+    Finds an already-open SolidWorks document matching `filepath` by normalized full path,
+    detects same-filename conflicts from another folder, or opens `filepath` via OpenDoc6.
+    Returns (model, opened_by_script, error_message).
+    """
+    target_norm = _normalize_path(filepath)
+    target_name = os.path.basename(filepath).lower()
+
+    try:
+        open_docs = sw.GetDocuments
+        if callable(open_docs):
+            open_docs = open_docs()
+    except Exception:
+        open_docs = None
+
+    for doc in (open_docs or []):
+        doc_path = _get_doc_path(doc)
+        if not doc_path:
+            continue
+        if _normalize_path(doc_path) == target_norm:
+            return doc, False, None
+        if os.path.basename(doc_path).lower() == target_name:
+            return (
+                None,
+                False,
+                f"Another file with the same name is already open in SolidWorks: {doc_path}",
+            )
+
+    model = sw.GetOpenDocumentByName(filepath)
+    if model is not None:
+        doc_path = _get_doc_path(model)
+        if not doc_path or _normalize_path(doc_path) == target_norm:
+            return model, False, None
+        return (
+            None,
+            False,
+            f"Another file with the same name is already open in SolidWorks: {doc_path}",
+        )
+
+    errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    open_opts = SW_OPEN_SILENT if silent else 0
+
+    model = sw.OpenDoc6(
+        filepath,
+        SW_DOC_PART,
+        open_opts,
+        "",
+        errors,
+        warnings,
+    )
+    if model is None:
+        return None, False, f"OpenDoc6 failed (Code: {errors.value})"
+
+    opened_path = _get_doc_path(model)
+    if opened_path and _normalize_path(opened_path) != target_norm:
+        return (
+            None,
+            False,
+            f"SolidWorks returned a different open document: {opened_path}",
+        )
+
+    return model, True, None
+
+
 def close_opened_doc(sw, model, filepath: str):
     """Closes a document that was opened silently by this script."""
     try:
-        doc_title = model.GetTitle
-        sw.CloseDoc(doc_title)
+        doc_title = _get_doc_title(model)
+        if doc_title:
+            sw.CloseDoc(doc_title)
+            return
+    except Exception:
+        pass
+    try:
+        sw.CloseDoc(filepath)
+    except Exception:
+        pass
+
+
+def open_part_in_solidworks(sw, filepath: str) -> tuple[bool, str]:
+    """Opens and activates a .SLDPRT file visibly in SolidWorks."""
+    if not os.path.isfile(filepath):
+        return False, f"File not found: {filepath}"
+
+    model, _, err = _open_or_get_part_doc(sw, filepath, silent=False)
+    if err or model is None:
+        return False, err or "Could not open file in SolidWorks."
+
+    try:
+        sw.Visible = True
+    except Exception:
+        pass
+
+    title = _get_doc_title(model) or os.path.basename(filepath)
+    act_err = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    try:
+        sw.ActivateDoc3(title, False, 0, act_err)
     except Exception:
         try:
-            sw.CloseDoc(filepath)
+            sw.ActivateDoc2(title, False, act_err)
         except Exception:
             pass
+
+    return True, "Opened in SolidWorks"
 
 
 def read_part_properties(sw, filepath: str) -> tuple[dict, str | None]:
     """Reads Custom (General) properties of a .SLDPRT file in order."""
     props = {}
-    errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-    warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-
-    model = sw.GetOpenDocumentByName(filepath)
-    opened_by_script = False
-
-    if model is None:
-        model = sw.OpenDoc6(
-            filepath,
-            SW_DOC_PART,
-            SW_OPEN_SILENT,
-            "",
-            errors,
-            warnings,
-        )
-        opened_by_script = True
-
-    if model is None:
-        return props, f"OpenDoc6 failed (Code: {errors.value})"
+    model, opened_by_script, err = _open_or_get_part_doc(sw, filepath, silent=True)
+    if err or model is None:
+        return props, err or "Could not open file."
 
     try:
         ext = model.Extension
@@ -172,30 +276,22 @@ def write_part_properties(
     Re-adding active properties in order ensures SolidWorks displays
     the property rows matching the UI column order.
     """
-    errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-    warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-
     if os.path.exists(filepath) and not os.access(filepath, os.W_OK):
         return False, "File is Read-Only."
 
-    model = sw.GetOpenDocumentByName(filepath)
-    opened_by_script = False
-
-    if model is None:
-        model = sw.OpenDoc6(
-            filepath,
-            SW_DOC_PART,
-            SW_OPEN_SILENT,
-            "",
-            errors,
-            warnings,
-        )
-        opened_by_script = True
-
-    if model is None:
-        return False, f"Could not open file (Error code: {errors.value})"
+    model, opened_by_script, err = _open_or_get_part_doc(sw, filepath, silent=True)
+    if err or model is None:
+        return False, err or "Could not open file."
 
     try:
+        try:
+            ro = model.IsOpenedReadOnly
+            if callable(ro):
+                ro = ro()
+            if ro:
+                return False, "File is opened Read-Only in SolidWorks."
+        except Exception:
+            pass
         ext = model.Extension
         cpm = ext.CustomPropertyManager("")
         if cpm is None:

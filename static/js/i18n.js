@@ -99,7 +99,14 @@ const TRANSLATIONS = {
     toastJsonApplied: "Updated {cells} cell(s) across {files} product(s).",
     toastJsonNoMatch: "No matching products or columns found in JSON.",
     toastJsonTemplateDownloaded: "JSON template downloaded.",
-    toastNoChangesToSave: "No changes to save."
+    toastNoChangesToSave: "No changes to save.",
+    btnCopyPathTitle: "Copy full path",
+    btnRevealFolderTitle: "Show in folder",
+    btnOpenInSwTitle: "Open in SolidWorks",
+    toastPathCopied: "Copied path: {path}",
+    toastOpenedInSw: "Opened in SolidWorks: {name}",
+    toastOpenSwErr: "Could not open in SolidWorks: {msg}",
+    toastRevealErr: "Could not open folder: {msg}"
   },
 
   tr: {
@@ -188,7 +195,14 @@ const TRANSLATIONS = {
     toastJsonApplied: "{files} üründe {cells} hücre güncellendi.",
     toastJsonNoMatch: "JSON içinde eşleşen ürün veya sütun bulunamadı.",
     toastJsonTemplateDownloaded: "JSON şablonu indirildi.",
-    toastNoChangesToSave: "Kaydedilecek değişiklik yok."
+    toastNoChangesToSave: "Kaydedilecek değişiklik yok.",
+    btnCopyPathTitle: "Tam yolu kopyala",
+    btnRevealFolderTitle: "Klasörde göster",
+    btnOpenInSwTitle: "SolidWorks'te aç",
+    toastPathCopied: "Konum kopyalandı: {path}",
+    toastOpenedInSw: "SolidWorks'te açıldı: {name}",
+    toastOpenSwErr: "SolidWorks'te açılamadı: {msg}",
+    toastRevealErr: "Klasör açılamadı: {msg}"
   },
 
   ru: {
