@@ -2,6 +2,9 @@
 
 A modern, local web-based batch custom property editor for **SolidWorks `.SLDPRT`** part files.
 
+- **Repository**: [https://github.com/MertWA/solidworks-property-web-editor](https://github.com/MertWA/solidworks-property-web-editor)
+- **Quick Download (Windows `.exe`)**: [**Download SWPropertyStudio.exe (v0.0.1)**](https://github.com/MertWA/solidworks-property-web-editor/raw/main/SWPropertyStudio.exe)
+
 ---
 
 ## Features

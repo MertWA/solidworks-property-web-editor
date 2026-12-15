@@ -50,6 +50,20 @@ TRAY_LANGUAGES = [
 ]
 VALID_LANG_CODES = {code for code, _ in TRAY_LANGUAGES}
 
+TRAY_MENU_LABELS = {
+    "en": {"open": "Open", "language": "Language", "exit": "Exit"},
+    "tr": {"open": "Aç", "language": "Dil", "exit": "Çıkış"},
+    "ru": {"open": "Открыть", "language": "Язык", "exit": "Выход"},
+    "es": {"open": "Abrir", "language": "Idioma", "exit": "Salir"},
+    "fr": {"open": "Ouvrir", "language": "Langue", "exit": "Quitter"},
+    "de": {"open": "Öffnen", "language": "Sprache", "exit": "Beenden"},
+    "ja": {"open": "開く", "language": "言語", "exit": "終了"},
+    "ko": {"open": "열기", "language": "언어", "exit": "종료"},
+    "zh": {"open": "打开", "language": "语言", "exit": "退出"},
+    "it": {"open": "Apri", "language": "Lingua", "exit": "Esci"},
+    "pt": {"open": "Abrir", "language": "Idioma", "exit": "Sair"},
+}
+
 _DIALOG_LOCK = threading.Lock()
 _LANG_LOCK = threading.Lock()
 _CURRENT_LANG = "en"
@@ -92,6 +106,7 @@ def api_language():
                     _LANG_VERSION += 1
             if _TRAY_ICON is not None:
                 try:
+                    _TRAY_ICON.menu = build_tray_menu()
                     _TRAY_ICON.update_menu()
                 except Exception:
                     pass
@@ -352,10 +367,18 @@ def set_tray_language(code: str):
         _CURRENT_LANG = code
         _LANG_VERSION += 1
     if _TRAY_ICON is not None:
-        _TRAY_ICON.update_menu()
+        try:
+            _TRAY_ICON.menu = build_tray_menu()
+            _TRAY_ICON.update_menu()
+        except Exception:
+            pass
 
 
 def build_tray_menu() -> pystray.Menu:
+    with _LANG_LOCK:
+        active_lang = _CURRENT_LANG
+    labels = TRAY_MENU_LABELS.get(active_lang, TRAY_MENU_LABELS["en"])
+
     def make_lang_item(code: str, label: str):
         def _action(icon, item):
             set_tray_language(code)
@@ -381,10 +404,10 @@ def build_tray_menu() -> pystray.Menu:
             threading.Thread(target=_HTTP_SERVER.shutdown, daemon=True).start()
 
     return pystray.Menu(
-        pystray.MenuItem("Open", on_open, default=True),
-        pystray.MenuItem("Language", pystray.Menu(*lang_items)),
+        pystray.MenuItem(labels["open"], on_open, default=True),
+        pystray.MenuItem(labels["language"], pystray.Menu(*lang_items)),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Exit", on_exit),
+        pystray.MenuItem(labels["exit"], on_exit),
     )
 
 

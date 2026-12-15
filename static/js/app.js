@@ -1065,10 +1065,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   await scanFolder(true);
 
   setInterval(() => {
-    if (document.visibilityState === "visible") {
-      syncLanguageFromServer(false);
-    }
-  }, 1500);
+    syncLanguageFromServer(false);
+  }, 1000);
 });
 
 window.addEventListener("focus", () => {
