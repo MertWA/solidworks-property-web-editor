@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#161b22"/>
+      <stop offset="100%" stop-color="#0d1117"/>
+    </linearGradient>
+    <linearGradient id="cubeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="100%" stop-color="#1f6feb"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bgGrad)" stroke="#30363d" stroke-width="2"/>
+  <path d="M32 12 L50 22.5 L50 43.5 L32 54 L14 43.5 L14 22.5 Z" fill="rgba(47,129,247,0.16)" stroke="url(#cubeGrad)" stroke-width="3.2" stroke-linejoin="round"/>
+  <polyline points="14.5 22.8 32 33 49.5 22.8" fill="none" stroke="url(#cubeGrad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="32" y1="33" x2="32" y2="53.5" stroke="url(#cubeGrad)" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="33" r="3" fill="#79c0ff"/>
+</svg>

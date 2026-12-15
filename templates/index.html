@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="appTitle">SolidWorks Batch Property Studio</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+      </div>
+      <span class="brand-title" data-i18n="brandTitle">SW Property Studio</span>
+      <span class="badge">.SLDPRT</span>
+      <span class="version-badge">v0.0.1</span>
+      <button type="button" id="swStatusPill" class="sw-pill checking" onclick="handleSwPillClick()" title="SolidWorks Status">
+        <span class="sw-dot"></span>
+        <span id="swStatusText" data-i18n="swChecking">Checking SW...</span>
+      </button>
+    </div>
+
+    <div class="controls">
+      <div class="input-group folder-group" id="folderGroup">
+        <input type="text" id="folderInput" data-i18n-placeholder="folderPlaceholder" placeholder="Enter folder path or leave blank to browse..." onkeydown="if(event.key==='Enter') scanFolder()" />
+        <button type="button" class="btn-primary" onclick="scanFolder()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span data-i18n="btnScan">Scan Folder</span>
+        </button>
+      </div>
+
+      <button type="button" class="btn-import" id="importBtn" onclick="importParts()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span data-i18n="btnImport">Import Part(s)</span>
+      </button>
+
+      <div class="input-group col-group">
+        <input type="text" id="newColInput" data-i18n-placeholder="newColPlaceholder" placeholder="New property column..." onkeydown="if(event.key==='Enter') addColumn()" />
+        <button type="button" onclick="addColumn()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          <span data-i18n="btnAddCol">Add Column</span>
+        </button>
+      </div>
+
+      <button type="button" class="btn-success" id="saveBtn" onclick="initiateSave()" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+          <polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+        </svg>
+        <span data-i18n="btnSave">Save Changes</span>
+      </button>
+
+      <div class="lang-switcher" id="langSwitcher">
+        <button type="button" class="lang-trigger" id="langTrigger" onclick="toggleLangMenu(event)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
+          <span id="currentLangLabel">EN</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+        <div class="lang-menu" id="langMenu"></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="statusbar">
+    <div id="fileCountInfo" class="status-left"></div>
+    <div class="active-info" id="activeCellInfo"></div>
+  </div>
+
+  <main class="table-wrapper" id="tableContainer">
+    <div class="empty-state">
+      <div class="empty-icon">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="1.5">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="17" x2="8" y2="17"/>
+        </svg>
+      </div>
+      <h3 data-i18n="emptyTitle">Load .SLDPRT Part Files</h3>
+      <p data-i18n="emptyDesc">Leave the folder field empty and click Scan Folder to inspect the current directory, or enter a custom path.</p>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <a href="https://asmeyazilim.com" target="_blank" rel="noopener noreferrer" class="asme-link">
+      <span class="asme-dot"></span>
+      <span>Designed by <strong>Asme</strong></span>
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+        <polyline points="15 3 21 3 21 9"/>
+        <line x1="10" y1="14" x2="21" y2="3"/>
+      </svg>
+    </a>
+  </footer>
+
+  <!-- SolidWorks Requirement Modal -->
+  <div class="modal-backdrop" id="swModal">
+    <div class="modal-card modal-warning">
+      <div class="modal-header">
+        <div class="modal-icon warning-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <h3 id="swModalTitle">SolidWorks Required</h3>
+        <button type="button" class="modal-close" onclick="closeModal('swModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="swModalDesc"></p>
+        <div class="sw-req-box" id="swModalReqList"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-primary" onclick="recheckSolidWorks()" id="swModalRecheckBtn"></button>
+        <button type="button" onclick="closeModal('swModal')" id="swModalCloseBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Save Modal -->
+  <div class="modal-backdrop" id="saveModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon info-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+            <polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+          </svg>
+        </div>
+        <h3 id="saveModalTitle"></h3>
+        <button type="button" class="modal-close" onclick="closeModal('saveModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="saveModalDesc"></p>
+        <div class="save-modal-meta" id="saveModalMeta"></div>
+      </div>
+      <div class="modal-footer save-modal-actions" id="saveModalActions"></div>
+    </div>
+  </div>
+
+  <!-- Generic Confirm Modal -->
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="confirmModalTitle"></h3>
+        <button type="button" class="modal-close" onclick="resolveConfirm(false)">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmModalDesc"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" onclick="resolveConfirm(false)" id="confirmCancelBtn"></button>
+        <button type="button" class="btn-danger" onclick="resolveConfirm(true)" id="confirmOkBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <div id="loadingText" class="loading-text"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    window.__DEFAULT_FOLDER__ = {{ default_folder | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

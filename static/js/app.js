@@ -1,0 +1,1076 @@
+const STATE = {
+  folder: "",
+  files: [],
+  columns: [],
+  originalColumns: [],
+  deletedColumns: [],
+  selected: { row: null, colIndex: null },
+  isDirty: false,
+  swInstalled: null, // null = checking, true = ready, false = missing
+  dragRowIdx: null,
+  dragColIdx: null
+};
+
+let _confirmResolver = null;
+let _lastServerLangVersion = 0;
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function isFileModified(file) {
+  if (!file._originalProps) return false;
+  for (const col of STATE.columns) {
+    const cur = file.props[col] ?? "";
+    const orig = file._originalProps[col] ?? "";
+    if (cur !== orig) return true;
+  }
+  for (const col of Object.keys(file._originalProps)) {
+    if (!STATE.columns.includes(col)) return true;
+  }
+  return false;
+}
+
+function getModifiedFiles() {
+  return STATE.files.filter(isFileModified);
+}
+
+function areColumnsReordered() {
+  if (STATE.columns.length !== STATE.originalColumns.length) return true;
+  for (let i = 0; i < STATE.columns.length; i++) {
+    if (STATE.columns[i] !== STATE.originalColumns[i]) return true;
+  }
+  return false;
+}
+
+function recalculateDirty() {
+  const hasModFiles = getModifiedFiles().length > 0;
+  const hasDelCols = STATE.deletedColumns.length > 0;
+  const hasColReorder = areColumnsReordered();
+  STATE.isDirty = hasModFiles || hasDelCols || hasColReorder;
+  updateStatusSummary();
+}
+
+function markDirty(dirty = true) {
+  STATE.isDirty = dirty;
+  updateStatusSummary();
+}
+
+window.addEventListener("beforeunload", (e) => {
+  if (!STATE.isDirty) return;
+  e.preventDefault();
+  e.returnValue = t("beforeUnload");
+  return e.returnValue;
+});
+
+/* ---------------- Language Switcher ---------------- */
+
+function renderLangMenu() {
+  const menu = document.getElementById("langMenu");
+  if (!menu) return;
+  menu.innerHTML = LANGUAGES.map((l) => {
+    const activeClass = l.code === currentLang ? "active" : "";
+    return `<button type="button" class="lang-option ${activeClass}" onclick="setLanguage('${l.code}')">
+      <span>${escapeHtml(l.name)}</span>
+      <span class="lang-code-tag">${escapeHtml(l.short)}</span>
+    </button>`;
+  }).join("");
+}
+
+function toggleLangMenu(e) {
+  e.stopPropagation();
+  const menu = document.getElementById("langMenu");
+  menu.classList.toggle("open");
+}
+
+document.addEventListener("click", (e) => {
+  const switcher = document.getElementById("langSwitcher");
+  const menu = document.getElementById("langMenu");
+  if (switcher && menu && !switcher.contains(e.target)) {
+    menu.classList.remove("open");
+  }
+});
+
+function setLanguage(langCode, syncToServer = true) {
+  if (!TRANSLATIONS[langCode]) return;
+  currentLang = langCode;
+  localStorage.setItem("sw_editor_lang", langCode);
+
+  const menu = document.getElementById("langMenu");
+  if (menu) menu.classList.remove("open");
+
+  applyStaticTranslations();
+  renderLangMenu();
+  updateSwPill();
+  updateStatusSummary();
+  updateActiveInfo();
+
+  if (STATE.files.length > 0) {
+    renderTable();
+  }
+
+  // Requirement: If SolidWorks is NOT installed, popup must immediately appear in the newly selected language
+  if (STATE.swInstalled === false) {
+    showSwMissingModal();
+  }
+
+  if (syncToServer) {
+    fetch("/api/language", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lang: langCode })
+    }).catch(() => {});
+  }
+}
+
+async function syncLanguageFromServer(isBoot = false) {
+  try {
+    const res = await fetch("/api/language");
+    if (!res.ok) return;
+    const data = await res.json();
+    if (isBoot) {
+      if (data.version > 0 && data.lang && data.lang !== currentLang) {
+        _lastServerLangVersion = data.version;
+        setLanguage(data.lang, false);
+      } else {
+        _lastServerLangVersion = data.version || 0;
+        if (data.lang !== currentLang) {
+          fetch("/api/language", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lang: currentLang })
+          }).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (typeof data.version === "number" && data.version > _lastServerLangVersion) {
+      _lastServerLangVersion = data.version;
+      if (data.lang && data.lang !== currentLang) {
+        setLanguage(data.lang, false);
+      }
+    }
+  } catch {
+    // Ignore transient polling errors when server is shutting down
+  }
+}
+
+/* ---------------- SolidWorks Check & Popup ---------------- */
+
+function updateSwPill() {
+  const pill = document.getElementById("swStatusPill");
+  const text = document.getElementById("swStatusText");
+  if (!pill || !text) return;
+
+  pill.classList.remove("checking", "ready", "missing");
+  if (STATE.swInstalled === true) {
+    pill.classList.add("ready");
+    text.textContent = t("swReady");
+  } else if (STATE.swInstalled === false) {
+    pill.classList.add("missing");
+    text.textContent = t("swMissingPill");
+  } else {
+    pill.classList.add("checking");
+    text.textContent = t("swChecking");
+  }
+}
+
+function showSwMissingModal() {
+  document.getElementById("swModalTitle").textContent = t("swModalTitle");
+  document.getElementById("swModalDesc").textContent = t("swModalDesc");
+  document.getElementById("swModalReqList").textContent = t("swModalReqs");
+  document.getElementById("swModalRecheckBtn").textContent = t("swModalRecheck");
+  document.getElementById("swModalCloseBtn").textContent = t("swModalClose");
+  openModal("swModal");
+}
+
+function handleSwPillClick() {
+  if (STATE.swInstalled === false) {
+    showSwMissingModal();
+  } else {
+    checkSolidWorks(false);
+  }
+}
+
+async function checkSolidWorks(showPopupIfMissing = true) {
+  STATE.swInstalled = null;
+  updateSwPill();
+  try {
+    const res = await fetch("/api/check-solidworks");
+    const data = await res.json();
+    STATE.swInstalled = Boolean(data.installed);
+    updateSwPill();
+    if (!STATE.swInstalled && showPopupIfMissing) {
+      showSwMissingModal();
+    } else if (STATE.swInstalled) {
+      closeModal("swModal");
+    }
+  } catch {
+    STATE.swInstalled = false;
+    updateSwPill();
+    if (showPopupIfMissing) {
+      showSwMissingModal();
+    }
+  }
+}
+
+async function recheckSolidWorks() {
+  await checkSolidWorks(true);
+}
+
+/* ---------------- Modals, Loading & Toast ---------------- */
+
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add("open");
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove("open");
+}
+
+function showConfirm(title, desc) {
+  return new Promise((resolve) => {
+    _confirmResolver = resolve;
+    document.getElementById("confirmModalTitle").textContent = title;
+    document.getElementById("confirmModalDesc").textContent = desc;
+    document.getElementById("confirmCancelBtn").textContent = t("btnCancel");
+    document.getElementById("confirmOkBtn").textContent = t("btnConfirm");
+    openModal("confirmModal");
+  });
+}
+
+function resolveConfirm(result) {
+  closeModal("confirmModal");
+  if (_confirmResolver) {
+    const fn = _confirmResolver;
+    _confirmResolver = null;
+    fn(result);
+  }
+}
+
+function showLoading(show, text = "") {
+  const el = document.getElementById("loadingOverlay");
+  document.getElementById("loadingText").textContent = text || t("loadingDefault");
+  el.classList.toggle("show", show);
+}
+
+function showToast(msg, type = "success") {
+  const toastEl = document.getElementById("toast");
+  toastEl.textContent = msg;
+  toastEl.className = `toast ${type} show`;
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => toastEl.classList.remove("show"), 4200);
+}
+
+/* ---------------- Status & Active Cell ---------------- */
+
+function updateStatusSummary() {
+  const info = document.getElementById("fileCountInfo");
+  if (!info) return;
+
+  const base = STATE.folder
+    ? t("statusSummary", {
+        folder: STATE.folder,
+        files: STATE.files.length,
+        cols: STATE.columns.length
+      })
+    : t("statusSummaryNoFolder", {
+        files: STATE.files.length,
+        cols: STATE.columns.length
+      });
+
+  const parts = [escapeHtml(base)];
+  const modCount = getModifiedFiles().length;
+  if (modCount > 0) {
+    parts.push(`<span class="unsaved-badge">● ${escapeHtml(t("modifiedCountBadge", { count: modCount }))}</span>`);
+  } else if (STATE.isDirty) {
+    parts.push(`<span class="unsaved-badge">● ${escapeHtml(t("unsavedChanges"))}</span>`);
+  }
+
+  if (STATE.deletedColumns.length > 0) {
+    parts.push(
+      `<span class="del-queue">${escapeHtml(
+        t("delQueueLabel", { cols: STATE.deletedColumns.join(", ") })
+      )}</span>`
+    );
+  }
+  info.innerHTML = parts.join(" &nbsp;|&nbsp; ");
+}
+
+function updateActiveInfo() {
+  const info = document.getElementById("activeCellInfo");
+  if (!info) return;
+  const { row, colIndex } = STATE.selected;
+  if (row === null || colIndex === null || !STATE.columns[colIndex]) {
+    info.innerHTML = t("activeCellNone");
+  } else {
+    const file = escapeHtml(STATE.files[row]?.filename || "");
+    const colName = escapeHtml(STATE.columns[colIndex]);
+    info.innerHTML = t("activeCellFormat", {
+      row: row + 1,
+      file,
+      col: colName
+    });
+  }
+}
+
+/* ---------------- Folder Scan & Columns ---------------- */
+
+async function scanFolder(isAutoStartup = false) {
+  const folderInput = document.getElementById("folderInput");
+  let folder = folderInput.value.trim();
+
+  if (!isAutoStartup && !folder) {
+    try {
+      const browseRes = await fetch("/api/browse-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: t("btnScan") })
+      });
+      const browseData = await browseRes.json();
+      if (!browseRes.ok || browseData.cancelled || !browseData.folder) {
+        return;
+      }
+      folder = browseData.folder;
+      folderInput.value = folder;
+    } catch (err) {
+      showToast(t("toastConnErr", { msg: err.message }), "error");
+      return;
+    }
+  }
+
+  if (!isAutoStartup && STATE.isDirty) {
+    const ok = await showConfirm(t("confirmRescanTitle"), t("confirmRescanDesc"));
+    if (!ok) return;
+  }
+
+  showLoading(true, t("loadingScanning"));
+  try {
+    const res = await fetch("/api/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || t("toastScanErr"), "error");
+      if (data.sw_missing) {
+        STATE.swInstalled = false;
+        updateSwPill();
+        showSwMissingModal();
+      }
+      return;
+    }
+
+    STATE.folder = data.folder || "";
+    STATE.columns = data.columns || [];
+    STATE.originalColumns = [...STATE.columns];
+    STATE.files = (data.files || []).map((f) => ({
+      ...f,
+      _originalProps: { ...(f.props || {}) }
+    }));
+    STATE.deletedColumns = [];
+    STATE.selected = { row: null, colIndex: null };
+    STATE.isDirty = false;
+
+    updateActiveInfo();
+    renderTable();
+    updateStatusSummary();
+
+    document.getElementById("saveBtn").disabled = STATE.files.length === 0;
+
+    if (data.read_errors && data.read_errors.length > 0) {
+      showToast(
+        `${t("toastLoadWarn", {
+          count: STATE.files.length,
+          errCount: data.read_errors.length
+        })}\n${data.read_errors.slice(0, 3).join("\n")}`,
+        "error"
+      );
+    } else if (STATE.files.length > 0) {
+      showToast(t("toastLoaded", { count: STATE.files.length }), "success");
+    }
+  } catch (err) {
+    showToast(t("toastConnErr", { msg: err.message }), "error");
+  } finally {
+    showLoading(false);
+  }
+}
+
+async function importParts() {
+  let filepaths = [];
+  try {
+    const browseRes = await fetch("/api/browse-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: t("btnImport") })
+    });
+    const browseData = await browseRes.json();
+    if (!browseRes.ok || browseData.cancelled || !browseData.filepaths?.length) {
+      return;
+    }
+    filepaths = browseData.filepaths;
+  } catch (err) {
+    showToast(t("toastConnErr", { msg: err.message }), "error");
+    return;
+  }
+
+  showLoading(true, t("loadingImporting"));
+  try {
+    const res = await fetch("/api/import-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filepaths })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || t("toastScanErr"), "error");
+      if (data.sw_missing) {
+        STATE.swInstalled = false;
+        updateSwPill();
+        showSwMissingModal();
+      }
+      return;
+    }
+
+    // Hide folder input and Scan Folder button once individual import is used
+    const folderGroup = document.getElementById("folderGroup");
+    if (folderGroup) {
+      folderGroup.classList.add("hidden-control");
+    }
+
+    const existingPaths = new Set(
+      STATE.files.map((f) => String(f.filepath || "").toLowerCase())
+    );
+    const existingColsLower = new Set(STATE.columns.map((c) => c.toLowerCase()));
+
+    (data.columns || []).forEach((col) => {
+      if (!existingColsLower.has(col.toLowerCase())) {
+        existingColsLower.add(col.toLowerCase());
+        STATE.columns.push(col);
+        STATE.originalColumns.push(col);
+        STATE.files.forEach((f) => {
+          if (!(col in f.props)) f.props[col] = "";
+          if (f._originalProps && !(col in f._originalProps)) {
+            f._originalProps[col] = "";
+          }
+        });
+      }
+    });
+
+    let addedCount = 0;
+    let skippedCount = 0;
+
+    (data.files || []).forEach((f) => {
+      const key = String(f.filepath || "").toLowerCase();
+      if (existingPaths.has(key)) {
+        skippedCount++;
+        return;
+      }
+      existingPaths.add(key);
+
+      const normalizedProps = {};
+      STATE.columns.forEach((col) => {
+        normalizedProps[col] = (f.props && f.props[col]) ?? "";
+      });
+
+      STATE.files.push({
+        ...f,
+        props: normalizedProps,
+        _originalProps: { ...normalizedProps }
+      });
+      addedCount++;
+    });
+
+    document.getElementById("saveBtn").disabled = STATE.files.length === 0;
+    recalculateDirty();
+    updateActiveInfo();
+    renderTable();
+
+    if (data.read_errors && data.read_errors.length > 0) {
+      showToast(
+        `${t("toastLoadWarn", {
+          count: addedCount,
+          errCount: data.read_errors.length
+        })}\n${data.read_errors.slice(0, 3).join("\n")}`,
+        "error"
+      );
+    } else if (skippedCount > 0) {
+      showToast(
+        t("toastImportedDupes", { count: addedCount, skipped: skippedCount }),
+        "success"
+      );
+    } else {
+      showToast(t("toastImported", { count: addedCount }), "success");
+    }
+  } catch (err) {
+    showToast(t("toastConnErr", { msg: err.message }), "error");
+  } finally {
+    showLoading(false);
+  }
+}
+
+function addColumn() {
+  const input = document.getElementById("newColInput");
+  const colName = input.value.trim();
+  if (!colName) return;
+
+  if (STATE.columns.some((c) => c.toLowerCase() === colName.toLowerCase())) {
+    showToast(t("toastColExists"), "error");
+    return;
+  }
+
+  STATE.deletedColumns = STATE.deletedColumns.filter(
+    (d) => d.toLowerCase() !== colName.toLowerCase()
+  );
+
+  STATE.columns.push(colName);
+  STATE.files.forEach((f) => {
+    if (!(colName in f.props)) {
+      f.props[colName] = "";
+    }
+  });
+
+  input.value = "";
+  recalculateDirty();
+  renderTable();
+  showToast(t("toastColAdded", { col: colName }), "success");
+}
+
+async function removeColumn(colIndex, e) {
+  if (e) e.stopPropagation();
+  const colName = STATE.columns[colIndex];
+  if (!colName) return;
+
+  const ok = await showConfirm(
+    t("confirmDelColTitle"),
+    t("confirmDelColDesc", { col: colName })
+  );
+  if (!ok) return;
+
+  if (!STATE.deletedColumns.some((d) => d.toLowerCase() === colName.toLowerCase())) {
+    STATE.deletedColumns.push(colName);
+  }
+
+  STATE.files.forEach((f) => {
+    delete f.props[colName];
+  });
+
+  STATE.columns.splice(colIndex, 1);
+  if (STATE.selected.colIndex === colIndex) {
+    STATE.selected = { row: null, colIndex: null };
+    updateActiveInfo();
+  } else if (STATE.selected.colIndex !== null && STATE.selected.colIndex > colIndex) {
+    STATE.selected.colIndex -= 1;
+  }
+
+  recalculateDirty();
+  renderTable();
+  showToast(t("toastColQueued", { col: colName }), "error");
+}
+
+function selectCell(rowIdx, colIdx) {
+  STATE.selected = { row: rowIdx, colIndex: colIdx };
+  document
+    .querySelectorAll("td.selected-cell")
+    .forEach((td) => td.classList.remove("selected-cell"));
+  const td = document.querySelector(`td[data-r="${rowIdx}"][data-c="${colIdx}"]`);
+  if (td) td.classList.add("selected-cell");
+  updateActiveInfo();
+}
+
+function fillDownColumn(colIndex) {
+  const colName = STATE.columns[colIndex];
+  if (!colName) return;
+
+  if (STATE.selected.row === null || STATE.selected.colIndex !== colIndex) {
+    showToast(t("toastSelectCellFirst", { col: colName }), "error");
+    return;
+  }
+
+  const startRow = STATE.selected.row;
+  const sourceVal = STATE.files[startRow].props[colName] ?? "";
+  let count = 0;
+
+  for (let r = startRow + 1; r < STATE.files.length; r++) {
+    STATE.files[r].props[colName] = sourceVal;
+    const inp = document.querySelector(`input[data-r="${r}"][data-c="${colIndex}"]`);
+    if (inp) inp.value = sourceVal;
+    updateRowModifiedVisual(r);
+    count++;
+  }
+
+  if (count === 0) {
+    showToast(t("toastAlreadyBottom"), "error");
+  } else {
+    recalculateDirty();
+    showToast(t("toastFilledDown", { val: sourceVal, count }), "success");
+  }
+}
+
+function updateRowModifiedVisual(rowIdx) {
+  const tr = document.querySelector(`tbody tr[data-r="${rowIdx}"]`);
+  const file = STATE.files[rowIdx];
+  if (!tr || !file) return;
+  const mod = isFileModified(file);
+  tr.classList.toggle("row-modified", mod);
+  const dot = tr.querySelector(".row-mod-dot");
+  if (dot) dot.style.visibility = mod ? "visible" : "hidden";
+}
+
+/* ---------------- Table Rendering & Drag-and-Drop ---------------- */
+
+function renderTable() {
+  const container = document.getElementById("tableContainer");
+  if (STATE.files.length === 0) {
+    container.innerHTML = `<div class="empty-state"><h3>${escapeHtml(
+      t("emptyNoFiles")
+    )}</h3></div>`;
+    return;
+  }
+
+  let html = `<table><thead>`;
+
+  html += `<tr class="header-row">
+    <th class="col-index">#</th>
+    <th class="col-file">${escapeHtml(t("colFileHeader"))}</th>`;
+
+  STATE.columns.forEach((col, cIdx) => {
+    html += `<th class="draggable-col" draggable="true" data-c="${cIdx}">
+      <div class="th-inner">
+        <div class="th-title-wrap">
+          <span class="drag-grip">⋮⋮</span>
+          <span class="th-title-text" title="${escapeHtml(col)}">${escapeHtml(col)}</span>
+        </div>
+        <button type="button" class="btn-del-col" title="${escapeHtml(
+          t("delColTitle")
+        )}" onclick="removeColumn(${cIdx}, event)">✕</button>
+      </div>
+    </th>`;
+  });
+  html += `</tr>`;
+
+  html += `<tr class="action-row">
+    <th class="col-index">↓</th>
+    <th class="col-file" style="text-align:left; font-weight:400; font-size:11px; color:#94a3b8; padding-left:10px;">
+      ${escapeHtml(t("actionHint"))}
+    </th>`;
+
+  STATE.columns.forEach((col, cIdx) => {
+    html += `<th>
+      <button type="button" class="btn-fill-down" title="${escapeHtml(
+        t("fillDownTitle")
+      )}" onclick="fillDownColumn(${cIdx})">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <line x1="12" y1="4" x2="12" y2="18"></line>
+          <polyline points="6 12 12 18 18 12"></polyline>
+          <line x1="5" y1="21" x2="19" y2="21"></line>
+        </svg>
+        ${escapeHtml(t("btnFillDown"))}
+      </button>
+    </th>`;
+  });
+  html += `</tr></thead><tbody>`;
+
+  STATE.files.forEach((file, rIdx) => {
+    const mod = isFileModified(file);
+    const modClass = mod ? "row-modified" : "";
+    const errBadge = file.error
+      ? `<span class="file-err-badge" title="${escapeHtml(file.error)}">!</span>`
+      : "";
+
+    html += `<tr class="${modClass}" data-r="${rIdx}">
+      <td class="col-index">
+        <div class="row-drag-cell" draggable="true" data-r="${rIdx}">
+          <span class="drag-grip">⋮⋮</span>
+          <span>${rIdx + 1}</span>
+          <span class="row-mod-dot" style="visibility:${mod ? "visible" : "hidden"}"></span>
+        </div>
+      </td>
+      <td class="col-file"><span class="file-cell-text" title="${escapeHtml(
+        file.filepath
+      )}">${escapeHtml(file.filename)}${errBadge}</span></td>`;
+
+    STATE.columns.forEach((col, cIdx) => {
+      const val = file.props[col] ?? "";
+      const isSel =
+        STATE.selected.row === rIdx && STATE.selected.colIndex === cIdx
+          ? "selected-cell"
+          : "";
+      html += `<td class="${isSel}" data-r="${rIdx}" data-c="${cIdx}">
+        <input
+          type="text"
+          class="cell-input"
+          data-r="${rIdx}"
+          data-c="${cIdx}"
+          value="${escapeHtml(val)}"
+        />
+      </td>`;
+    });
+    html += `</tr>`;
+  });
+
+  html += `</tbody></table>`;
+  container.innerHTML = html;
+
+  attachTableEvents(container);
+}
+
+function attachTableEvents(container) {
+  const tbody = container.querySelector("tbody");
+  const headerRow = container.querySelector("thead tr.header-row");
+
+  // Cell Focus & Input
+  tbody.addEventListener("focusin", (e) => {
+    const inp = e.target.closest("input.cell-input");
+    if (!inp) return;
+    selectCell(Number(inp.dataset.r), Number(inp.dataset.c));
+  });
+
+  tbody.addEventListener("input", (e) => {
+    const inp = e.target.closest("input.cell-input");
+    if (!inp) return;
+    const r = Number(inp.dataset.r);
+    const c = Number(inp.dataset.c);
+    const colName = STATE.columns[c];
+    if (STATE.files[r] && colName) {
+      STATE.files[r].props[colName] = inp.value;
+      updateRowModifiedVisual(r);
+      recalculateDirty();
+    }
+  });
+
+  tbody.addEventListener("keydown", (e) => {
+    const inp = e.target.closest("input.cell-input");
+    if (!inp) return;
+    const r = Number(inp.dataset.r);
+    const c = Number(inp.dataset.c);
+    if (e.key === "Enter" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = tbody.querySelector(
+        `input.cell-input[data-r="${r + 1}"][data-c="${c}"]`
+      );
+      if (next) next.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prev = tbody.querySelector(
+        `input.cell-input[data-r="${r - 1}"][data-c="${c}"]`
+      );
+      if (prev) prev.focus();
+    }
+  });
+
+  // Row Drag & Drop
+  tbody.querySelectorAll(".row-drag-cell").forEach((handle) => {
+    handle.addEventListener("dragstart", (e) => {
+      const rIdx = Number(handle.dataset.r);
+      STATE.dragRowIdx = rIdx;
+      STATE.dragColIdx = null;
+      const tr = handle.closest("tr");
+      if (tr) {
+        tr.classList.add("dragging-row");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", `row:${rIdx}`);
+        e.dataTransfer.setDragImage(tr, 24, 16);
+      }
+    });
+
+    handle.addEventListener("dragend", () => {
+      STATE.dragRowIdx = null;
+      tbody.querySelectorAll("tr").forEach((tr) => {
+        tr.classList.remove("dragging-row", "drag-over-top", "drag-over-bottom");
+      });
+    });
+  });
+
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    tr.addEventListener("dragover", (e) => {
+      if (STATE.dragRowIdx === null) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const rect = tr.getBoundingClientRect();
+      const isTop = e.clientY < rect.top + rect.height / 2;
+      tr.classList.toggle("drag-over-top", isTop);
+      tr.classList.toggle("drag-over-bottom", !isTop);
+    });
+
+    tr.addEventListener("dragleave", () => {
+      tr.classList.remove("drag-over-top", "drag-over-bottom");
+    });
+
+    tr.addEventListener("drop", (e) => {
+      if (STATE.dragRowIdx === null) return;
+      e.preventDefault();
+      const fromIdx = STATE.dragRowIdx;
+      const targetIdx = Number(tr.dataset.r);
+      const rect = tr.getBoundingClientRect();
+      const insertAfter = e.clientY >= rect.top + rect.height / 2;
+
+      STATE.dragRowIdx = null;
+      tr.classList.remove("drag-over-top", "drag-over-bottom");
+
+      if (fromIdx === targetIdx) return;
+
+      const [moved] = STATE.files.splice(fromIdx, 1);
+      let destIdx = targetIdx;
+      if (fromIdx < targetIdx) destIdx -= 1;
+      if (insertAfter) destIdx += 1;
+      STATE.files.splice(destIdx, 0, moved);
+
+      if (STATE.selected.row === fromIdx) {
+        STATE.selected.row = destIdx;
+      } else if (STATE.selected.row !== null) {
+        if (fromIdx < STATE.selected.row && destIdx >= STATE.selected.row) {
+          STATE.selected.row -= 1;
+        } else if (fromIdx > STATE.selected.row && destIdx <= STATE.selected.row) {
+          STATE.selected.row += 1;
+        }
+      }
+
+      updateActiveInfo();
+      renderTable();
+      showToast(t("toastReorderedRows"), "success");
+    });
+  });
+
+  // Column Drag & Drop
+  headerRow.querySelectorAll("th.draggable-col").forEach((th) => {
+    th.addEventListener("dragstart", (e) => {
+      if (e.target.closest(".btn-del-col")) {
+        e.preventDefault();
+        return;
+      }
+      const cIdx = Number(th.dataset.c);
+      STATE.dragColIdx = cIdx;
+      STATE.dragRowIdx = null;
+      th.classList.add("dragging-col");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", `col:${cIdx}`);
+    });
+
+    th.addEventListener("dragend", () => {
+      STATE.dragColIdx = null;
+      headerRow.querySelectorAll("th.draggable-col").forEach((el) => {
+        el.classList.remove("dragging-col", "drag-over-left", "drag-over-right");
+      });
+    });
+
+    th.addEventListener("dragover", (e) => {
+      if (STATE.dragColIdx === null) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const rect = th.getBoundingClientRect();
+      const isLeft = e.clientX < rect.left + rect.width / 2;
+      th.classList.toggle("drag-over-left", isLeft);
+      th.classList.toggle("drag-over-right", !isLeft);
+    });
+
+    th.addEventListener("dragleave", () => {
+      th.classList.remove("drag-over-left", "drag-over-right");
+    });
+
+    th.addEventListener("drop", (e) => {
+      if (STATE.dragColIdx === null) return;
+      e.preventDefault();
+      const fromIdx = STATE.dragColIdx;
+      const targetIdx = Number(th.dataset.c);
+      const rect = th.getBoundingClientRect();
+      const insertRight = e.clientX >= rect.left + rect.width / 2;
+
+      STATE.dragColIdx = null;
+      th.classList.remove("drag-over-left", "drag-over-right");
+
+      if (fromIdx === targetIdx) return;
+
+      const [movedCol] = STATE.columns.splice(fromIdx, 1);
+      let destIdx = targetIdx;
+      if (fromIdx < targetIdx) destIdx -= 1;
+      if (insertRight) destIdx += 1;
+      STATE.columns.splice(destIdx, 0, movedCol);
+
+      if (STATE.selected.colIndex === fromIdx) {
+        STATE.selected.colIndex = destIdx;
+      } else if (STATE.selected.colIndex !== null) {
+        if (fromIdx < STATE.selected.colIndex && destIdx >= STATE.selected.colIndex) {
+          STATE.selected.colIndex -= 1;
+        } else if (
+          fromIdx > STATE.selected.colIndex &&
+          destIdx <= STATE.selected.colIndex
+        ) {
+          STATE.selected.colIndex += 1;
+        }
+      }
+
+      recalculateDirty();
+      updateActiveInfo();
+      renderTable();
+      showToast(t("toastReorderedCols"), "success");
+    });
+  });
+}
+
+/* ---------------- Smart Save Modal & Execution ---------------- */
+
+function initiateSave() {
+  if (STATE.files.length === 0) {
+    showToast(t("toastNoFilesSave"), "error");
+    return;
+  }
+
+  const modifiedFiles = getModifiedFiles();
+  const totalCount = STATE.files.length;
+  const modCount = modifiedFiles.length;
+
+  const titleEl = document.getElementById("saveModalTitle");
+  const descEl = document.getElementById("saveModalDesc");
+  const metaEl = document.getElementById("saveModalMeta");
+  const actionsEl = document.getElementById("saveModalActions");
+
+  titleEl.textContent = t("saveModalTitle");
+
+  const metaNotes = [];
+  if (STATE.deletedColumns.length > 0) {
+    metaNotes.push(t("saveModalDelNote", { cols: STATE.deletedColumns.join(", ") }));
+  }
+  if (areColumnsReordered()) {
+    metaNotes.push(t("saveModalOrderNote"));
+  }
+  metaEl.innerHTML = metaNotes.map((m) => `<div>• ${escapeHtml(m)}</div>`).join("");
+
+  actionsEl.innerHTML = "";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.textContent = t("btnCancel");
+  cancelBtn.onclick = () => closeModal("saveModal");
+
+  if (modCount > 0 && modCount < totalCount) {
+    descEl.textContent = t("saveModalPartialDesc", { mod: modCount, total: totalCount });
+
+    const saveModBtn = document.createElement("button");
+    saveModBtn.type = "button";
+    saveModBtn.className = "btn-primary";
+    saveModBtn.textContent = t("btnSaveModifiedOnly", { count: modCount });
+    saveModBtn.onclick = () => {
+      closeModal("saveModal");
+      executeSave(modifiedFiles, false);
+    };
+
+    const saveAllBtn = document.createElement("button");
+    saveAllBtn.type = "button";
+    saveAllBtn.className = "btn-success";
+    saveAllBtn.textContent = t("btnSaveAll", { count: totalCount });
+    saveAllBtn.onclick = () => {
+      closeModal("saveModal");
+      executeSave(STATE.files, true);
+    };
+
+    actionsEl.append(cancelBtn, saveModBtn, saveAllBtn);
+  } else {
+    descEl.textContent = t("saveModalAllDesc", { total: totalCount });
+
+    const saveAllBtn = document.createElement("button");
+    saveAllBtn.type = "button";
+    saveAllBtn.className = "btn-success";
+    saveAllBtn.textContent = t("btnSaveAll", { count: totalCount });
+    saveAllBtn.onclick = () => {
+      closeModal("saveModal");
+      executeSave(STATE.files, true);
+    };
+
+    actionsEl.append(cancelBtn, saveAllBtn);
+  }
+
+  openModal("saveModal");
+}
+
+async function executeSave(targetFiles, isFullSave) {
+  showLoading(true, t("loadingSaving"));
+  try {
+    const payloadFiles = targetFiles.map((f) => ({
+      filename: f.filename,
+      filepath: f.filepath,
+      props: f.props
+    }));
+
+    const res = await fetch("/api/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        files: payloadFiles,
+        columns: STATE.columns,
+        deleted_columns: STATE.deletedColumns
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || t("toastSaveErr"), "error");
+      if (data.sw_missing) {
+        STATE.swInstalled = false;
+        updateSwPill();
+        showSwMissingModal();
+      }
+      return;
+    }
+
+    const failedSet = new Set((data.failed || []).map((x) => x.filepath || x.filename));
+    targetFiles.forEach((f) => {
+      if (!failedSet.has(f.filename)) {
+        f._originalProps = { ...f.props };
+      }
+    });
+
+    if (data.failed && data.failed.length > 0) {
+      showToast(
+        t("toastSavePartial", {
+          ok: data.success_count,
+          fail: data.failed.length
+        }),
+        "error"
+      );
+    } else {
+      if (isFullSave) {
+        STATE.deletedColumns = [];
+        STATE.originalColumns = [...STATE.columns];
+      }
+      showToast(t("toastSaveAllOk", { count: data.success_count }), "success");
+    }
+
+    recalculateDirty();
+    renderTable();
+  } catch (err) {
+    showToast(t("toastConnErr", { msg: err.message }), "error");
+  } finally {
+    showLoading(false);
+  }
+}
+
+/* ---------------- Boot ---------------- */
+
+window.addEventListener("DOMContentLoaded", async () => {
+  applyStaticTranslations();
+  renderLangMenu();
+  updateStatusSummary();
+  updateActiveInfo();
+
+  await syncLanguageFromServer(true);
+  await checkSolidWorks(true);
+  await scanFolder(true);
+
+  setInterval(() => {
+    if (document.visibilityState === "visible") {
+      syncLanguageFromServer(false);
+    }
+  }, 1500);
+});
+
+window.addEventListener("focus", () => {
+  syncLanguageFromServer(false);
+});
