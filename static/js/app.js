@@ -113,6 +113,11 @@ function setLanguage(langCode, syncToServer = true) {
     renderTable();
   }
 
+  const jsonModal = document.getElementById("jsonModal");
+  if (jsonModal && jsonModal.classList.contains("open")) {
+    updateJsonPreview();
+  }
+
   // Requirement: If SolidWorks is NOT installed, popup must immediately appear in the newly selected language
   if (STATE.swInstalled === false) {
     showSwMissingModal();
@@ -384,7 +389,7 @@ async function scanFolder(isAutoStartup = false) {
     renderTable();
     updateStatusSummary();
 
-    document.getElementById("saveBtn").disabled = STATE.files.length === 0;
+    updateActionButtons();
 
     if (data.read_errors && data.read_errors.length > 0) {
       showToast(
@@ -489,7 +494,7 @@ async function importParts() {
       addedCount++;
     });
 
-    document.getElementById("saveBtn").disabled = STATE.files.length === 0;
+    updateActionButtons();
     recalculateDirty();
     updateActiveInfo();
     renderTable();
@@ -1050,6 +1055,352 @@ async function executeSave(targetFiles, isFullSave) {
   } finally {
     showLoading(false);
   }
+}
+
+/* ---------------- JSON Fill ---------------- */
+
+function updateActionButtons() {
+  const noFiles = STATE.files.length === 0;
+  const saveBtn = document.getElementById("saveBtn");
+  const jsonBtn = document.getElementById("jsonFillBtn");
+  if (saveBtn) saveBtn.disabled = noFiles;
+  if (jsonBtn) jsonBtn.disabled = noFiles;
+}
+
+function openJsonModal() {
+  if (STATE.files.length === 0) return;
+  updateJsonPreview();
+  openModal("jsonModal");
+}
+
+function triggerJsonFileUpload() {
+  const fileInput = document.getElementById("jsonFileInput");
+  if (!fileInput) return;
+  fileInput.value = "";
+  fileInput.click();
+}
+
+function handleJsonFileSelected(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const textarea = document.getElementById("jsonPasteInput");
+    if (textarea) {
+      textarea.value = String(e.target.result || "");
+      updateJsonPreview();
+    }
+  };
+  reader.readAsText(file, "utf-8");
+}
+
+function stripSldprtExt(name) {
+  return String(name || "").trim().replace(/\.sldprt$/i, "");
+}
+
+function isPlainObject(val) {
+  return val !== null && typeof val === "object" && !Array.isArray(val);
+}
+
+function normalizeJsonEntries(parsed) {
+  const entries = [];
+  const ID_KEYS = [
+    "filename",
+    "file",
+    "part",
+    "partname",
+    "name",
+    "product",
+    "urun",
+    "parca",
+    "parça"
+  ];
+
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (!isPlainObject(item)) {
+        return { entries: null, error: t("jsonPreviewUnsupported") };
+      }
+      const keys = Object.keys(item);
+      let idKey = null;
+      for (const candidate of ID_KEYS) {
+        const found = keys.find((k) => k.trim().toLowerCase() === candidate);
+        if (found !== undefined) {
+          idKey = found;
+          break;
+        }
+      }
+      if (!idKey) {
+        return { entries: null, error: t("jsonPreviewUnsupported") };
+      }
+      const rawName = String(item[idKey] ?? "").trim();
+      if (!rawName) continue;
+      const props = {};
+      for (const k of keys) {
+        if (k === idKey) continue;
+        props[k] = item[k];
+      }
+      entries.push({ rawName, props });
+    }
+    return { entries, error: null };
+  }
+
+  if (isPlainObject(parsed)) {
+    for (const [rawName, val] of Object.entries(parsed)) {
+      if (!isPlainObject(val)) {
+        return { entries: null, error: t("jsonPreviewUnsupported") };
+      }
+      const trimmed = rawName.trim();
+      if (!trimmed) continue;
+      entries.push({ rawName: trimmed, props: val });
+    }
+    return { entries, error: null };
+  }
+
+  return { entries: null, error: t("jsonPreviewUnsupported") };
+}
+
+function analyzeJsonFill(rawText, createMissingCols) {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) {
+    return { empty: true };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    return { error: t("jsonPreviewInvalid", { msg: err.message }) };
+  }
+
+  const { entries, error } = normalizeJsonEntries(parsed);
+  if (error) {
+    return { error };
+  }
+
+  const fileLookup = new Map();
+  STATE.files.forEach((f, idx) => {
+    const fullLower = String(f.filename || "").trim().toLowerCase();
+    const stemLower = stripSldprtExt(f.filename).toLowerCase();
+    if (fullLower && !fileLookup.has(fullLower)) fileLookup.set(fullLower, idx);
+    if (stemLower && !fileLookup.has(stemLower)) fileLookup.set(stemLower, idx);
+  });
+
+  const colLookup = new Map();
+  STATE.columns.forEach((col) => {
+    colLookup.set(col.trim().toLowerCase(), col);
+  });
+
+  const newColsMap = new Map();
+  const matchedFileRows = new Set();
+  const unmatchedFiles = [];
+  const unmatchedColsSet = new Set();
+  const updates = [];
+
+  for (const entry of entries) {
+    const keyFull = entry.rawName.toLowerCase();
+    const keyStem = stripSldprtExt(entry.rawName).toLowerCase();
+    let rowIdx = fileLookup.get(keyFull);
+    if (rowIdx === undefined) {
+      rowIdx = fileLookup.get(keyStem);
+    }
+
+    if (rowIdx === undefined) {
+      unmatchedFiles.push(entry.rawName);
+      continue;
+    }
+
+    let fileHadColMatch = false;
+    for (const [rawCol, rawVal] of Object.entries(entry.props)) {
+      const colTrimmed = rawCol.trim();
+      if (!colTrimmed) continue;
+      const colLower = colTrimmed.toLowerCase();
+
+      let targetCol = colLookup.get(colLower);
+      if (!targetCol && createMissingCols) {
+        if (!newColsMap.has(colLower)) {
+          newColsMap.set(colLower, colTrimmed);
+        }
+        targetCol = newColsMap.get(colLower);
+      }
+
+      if (!targetCol) {
+        unmatchedColsSet.add(colTrimmed);
+        continue;
+      }
+
+      const strVal = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+      updates.push({ rowIdx, colName: targetCol, value: strVal });
+      fileHadColMatch = true;
+    }
+
+    if (fileHadColMatch) {
+      matchedFileRows.add(rowIdx);
+    }
+  }
+
+  return {
+    empty: false,
+    error: null,
+    updates,
+    matchedFilesCount: matchedFileRows.size,
+    newColumns: Array.from(newColsMap.values()),
+    unmatchedFiles,
+    unmatchedCols: Array.from(unmatchedColsSet)
+  };
+}
+
+function updateJsonPreview() {
+  const textarea = document.getElementById("jsonPasteInput");
+  const createColsCheck = document.getElementById("jsonCreateColsCheck");
+  const previewBox = document.getElementById("jsonPreviewBox");
+  const applyBtn = document.getElementById("jsonApplyBtn");
+  if (!textarea || !previewBox || !applyBtn) return;
+
+  const result = analyzeJsonFill(
+    textarea.value,
+    Boolean(createColsCheck && createColsCheck.checked)
+  );
+
+  previewBox.classList.remove("valid", "error");
+
+  if (result.empty) {
+    previewBox.textContent = t("jsonPreviewHint");
+    applyBtn.disabled = true;
+    return;
+  }
+
+  if (result.error) {
+    previewBox.classList.add("error");
+    previewBox.textContent = result.error;
+    applyBtn.disabled = true;
+    return;
+  }
+
+  const lines = [];
+  if (result.updates.length > 0) {
+    previewBox.classList.add("valid");
+    lines.push(
+      `<div>${escapeHtml(
+        t("jsonPreviewSummary", {
+          matchedFiles: result.matchedFilesCount,
+          cellUpdates: result.updates.length
+        })
+      )}</div>`
+    );
+    applyBtn.disabled = false;
+  } else {
+    previewBox.classList.add("error");
+    lines.push(`<div>${escapeHtml(t("toastJsonNoMatch"))}</div>`);
+    applyBtn.disabled = true;
+  }
+
+  if (result.newColumns.length > 0) {
+    lines.push(
+      `<div class="json-preview-warn">${escapeHtml(
+        t("jsonPreviewNewCols", { cols: result.newColumns.join(", ") })
+      )}</div>`
+    );
+  }
+  if (result.unmatchedFiles.length > 0) {
+    const sample = result.unmatchedFiles.slice(0, 5).join(", ");
+    const suffix = result.unmatchedFiles.length > 5 ? " ..." : "";
+    lines.push(
+      `<div class="json-preview-warn">${escapeHtml(
+        t("jsonPreviewUnmatchedFiles", {
+          count: result.unmatchedFiles.length,
+          names: sample + suffix
+        })
+      )}</div>`
+    );
+  }
+  if (result.unmatchedCols.length > 0) {
+    const sample = result.unmatchedCols.slice(0, 5).join(", ");
+    const suffix = result.unmatchedCols.length > 5 ? " ..." : "";
+    lines.push(
+      `<div class="json-preview-warn">${escapeHtml(
+        t("jsonPreviewUnmatchedCols", {
+          count: result.unmatchedCols.length,
+          cols: sample + suffix
+        })
+      )}</div>`
+    );
+  }
+
+  previewBox.innerHTML = lines.join("");
+}
+
+function applyJsonFill() {
+  const textarea = document.getElementById("jsonPasteInput");
+  const createColsCheck = document.getElementById("jsonCreateColsCheck");
+  if (!textarea) return;
+
+  const result = analyzeJsonFill(
+    textarea.value,
+    Boolean(createColsCheck && createColsCheck.checked)
+  );
+
+  if (result.empty || result.error || result.updates.length === 0) {
+    showToast(result.error || t("toastJsonNoMatch"), "error");
+    return;
+  }
+
+  for (const newCol of result.newColumns) {
+    if (!STATE.columns.some((c) => c.toLowerCase() === newCol.toLowerCase())) {
+      STATE.deletedColumns = STATE.deletedColumns.filter(
+        (d) => d.toLowerCase() !== newCol.toLowerCase()
+      );
+      STATE.columns.push(newCol);
+      STATE.files.forEach((f) => {
+        if (!(newCol in f.props)) {
+          f.props[newCol] = "";
+        }
+      });
+    }
+  }
+
+  for (const upd of result.updates) {
+    const file = STATE.files[upd.rowIdx];
+    if (file) {
+      file.props[upd.colName] = upd.value;
+    }
+  }
+
+  recalculateDirty();
+  renderTable();
+  closeModal("jsonModal");
+  showToast(
+    t("toastJsonApplied", {
+      cells: result.updates.length,
+      files: result.matchedFilesCount
+    }),
+    "success"
+  );
+}
+
+function downloadJsonTemplate() {
+  const templateObj = {};
+  STATE.files.forEach((f) => {
+    const partKey = stripSldprtExt(f.filename) || f.filename;
+    const propsObj = {};
+    STATE.columns.forEach((col) => {
+      propsObj[col] = f.props[col] ?? "";
+    });
+    templateObj[partKey] = propsObj;
+  });
+
+  const blob = new Blob([JSON.stringify(templateObj, null, 2)], {
+    type: "application/json;charset=utf-8"
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "sw_properties_template.json";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(t("toastJsonTemplateDownloaded"), "success");
 }
 
 /* ---------------- Boot ---------------- */
