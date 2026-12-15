@@ -37,16 +37,16 @@ APP_URL = f"http://{HOST}:{PORT}"
 
 TRAY_LANGUAGES = [
     ("en", "English"),
-    ("tr", "Türkçe"),
-    ("ru", "Русский"),
+    ("de", "Deutsch"),
     ("es", "Español"),
     ("fr", "Français"),
-    ("de", "Deutsch"),
-    ("ja", "日本語"),
-    ("ko", "한국어"),
-    ("zh", "中文"),
     ("it", "Italiano"),
     ("pt", "Português"),
+    ("ru", "Русский"),
+    ("tr", "Türkçe"),
+    ("zh", "中文"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
 ]
 VALID_LANG_CODES = {code for code, _ in TRAY_LANGUAGES}
 

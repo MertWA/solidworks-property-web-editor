@@ -1,15 +1,15 @@
 const LANGUAGES = [
   { code: "en", name: "English", short: "EN" },
-  { code: "tr", name: "Türkçe", short: "TR" },
-  { code: "ru", name: "Русский", short: "RU" },
+  { code: "de", name: "Deutsch", short: "DE" },
   { code: "es", name: "Español", short: "ES" },
   { code: "fr", name: "Français", short: "FR" },
-  { code: "de", name: "Deutsch", short: "DE" },
-  { code: "ja", name: "日本語", short: "JA" },
-  { code: "ko", name: "한국어", short: "KO" },
-  { code: "zh", name: "中文", short: "ZH" },
   { code: "it", name: "Italiano", short: "IT" },
-  { code: "pt", name: "Português", short: "PT" }
+  { code: "pt", name: "Português", short: "PT" },
+  { code: "ru", name: "Русский", short: "RU" },
+  { code: "tr", name: "Türkçe", short: "TR" },
+  { code: "zh", name: "中文", short: "ZH" },
+  { code: "ja", name: "日本語", short: "JA" },
+  { code: "ko", name: "한국어", short: "KO" }
 ];
 
 const TRANSLATIONS = {
