@@ -318,13 +318,26 @@ button:disabled {
   background: #0f141e;
   border-bottom: 1px solid var(--border);
   padding: 6px 18px;
+  height: 32px;
   font-size: 12px;
   color: var(--text-muted);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 16px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.status-left {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.active-info {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: right;
 }
 .active-info strong {
   color: #60a5fa;

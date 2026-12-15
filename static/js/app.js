@@ -324,6 +324,7 @@ function updateActiveInfo() {
       col: colName
     });
   }
+  info.title = info.textContent || "";
 }
 
 /* ---------------- Folder Scan & Columns ---------------- */
@@ -932,6 +933,12 @@ function initiateSave() {
   const modifiedFiles = getModifiedFiles();
   const totalCount = STATE.files.length;
   const modCount = modifiedFiles.length;
+  const hasColChanges = STATE.deletedColumns.length > 0 || areColumnsReordered();
+
+  if (modCount === 0 && !hasColChanges) {
+    showToast(t("toastNoChangesToSave"), "success");
+    return;
+  }
 
   const titleEl = document.getElementById("saveModalTitle");
   const descEl = document.getElementById("saveModalDesc");
@@ -1027,7 +1034,7 @@ async function executeSave(targetFiles, isFullSave) {
 
     const failedSet = new Set((data.failed || []).map((x) => x.filepath || x.filename));
     targetFiles.forEach((f) => {
-      if (!failedSet.has(f.filename)) {
+      if (!failedSet.has(f.filepath) && !failedSet.has(f.filename)) {
         f._originalProps = { ...f.props };
       }
     });
@@ -1230,6 +1237,10 @@ function analyzeJsonFill(rawText, createMissingCols) {
       }
 
       const strVal = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+      const curVal = STATE.files[rowIdx]?.props?.[targetCol] ?? "";
+      if (curVal === strVal) {
+        continue;
+      }
       updates.push({ rowIdx, colName: targetCol, value: strVal });
       fileHadColMatch = true;
     }

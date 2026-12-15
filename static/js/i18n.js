@@ -98,7 +98,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Skipped unknown columns ({count}): {cols}",
     toastJsonApplied: "Updated {cells} cell(s) across {files} product(s).",
     toastJsonNoMatch: "No matching products or columns found in JSON.",
-    toastJsonTemplateDownloaded: "JSON template downloaded."
+    toastJsonTemplateDownloaded: "JSON template downloaded.",
+    toastNoChangesToSave: "No changes to save."
   },
 
   tr: {
@@ -186,7 +187,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Atlanan bilinmeyen sütunlar ({count}): {cols}",
     toastJsonApplied: "{files} üründe {cells} hücre güncellendi.",
     toastJsonNoMatch: "JSON içinde eşleşen ürün veya sütun bulunamadı.",
-    toastJsonTemplateDownloaded: "JSON şablonu indirildi."
+    toastJsonTemplateDownloaded: "JSON şablonu indirildi.",
+    toastNoChangesToSave: "Kaydedilecek değişiklik yok."
   },
 
   ru: {
@@ -274,7 +276,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Пропущены неизвестные столбцы ({count}): {cols}",
     toastJsonApplied: "Обновлено ячеек: {cells} (деталей: {files}).",
     toastJsonNoMatch: "Совпадающие детали или столбцы в JSON не найдены.",
-    toastJsonTemplateDownloaded: "Шаблон JSON скачан."
+    toastJsonTemplateDownloaded: "Шаблон JSON скачан.",
+    toastNoChangesToSave: "Нет изменений для сохранения."
   },
 
   es: {
@@ -362,7 +365,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Columnas desconocidas omitidas ({count}): {cols}",
     toastJsonApplied: "Se actualizaron {cells} celda(s) en {files} pieza(s).",
     toastJsonNoMatch: "No se encontraron piezas o columnas coincidentes en el JSON.",
-    toastJsonTemplateDownloaded: "Plantilla JSON descargada."
+    toastJsonTemplateDownloaded: "Plantilla JSON descargada.",
+    toastNoChangesToSave: "No hay cambios para guardar."
   },
 
   fr: {
@@ -450,7 +454,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Colonnes inconnues ignorées ({count}) : {cols}",
     toastJsonApplied: "{cells} cellule(s) mise(s) à jour sur {files} pièce(s).",
     toastJsonNoMatch: "Aucune pièce ou colonne correspondante trouvée dans le JSON.",
-    toastJsonTemplateDownloaded: "Modèle JSON téléchargé."
+    toastJsonTemplateDownloaded: "Modèle JSON téléchargé.",
+    toastNoChangesToSave: "Aucune modification à enregistrer."
   },
 
   de: {
@@ -538,7 +543,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Übersprungene unbekannte Spalten ({count}): {cols}",
     toastJsonApplied: "{cells} Zelle(n) in {files} Teil(en) aktualisiert.",
     toastJsonNoMatch: "Keine passenden Teile oder Spalten im JSON gefunden.",
-    toastJsonTemplateDownloaded: "JSON-Vorlage heruntergeladen."
+    toastJsonTemplateDownloaded: "JSON-Vorlage heruntergeladen.",
+    toastNoChangesToSave: "Keine Änderungen zu speichern."
   },
 
   ja: {
@@ -626,7 +632,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "スキップされた不明な列 ({count}): {cols}",
     toastJsonApplied: "{files} 件の部品で {cells} 個のセルを更新しました。",
     toastJsonNoMatch: "JSON内に一致する部品または列が見つかりませんでした。",
-    toastJsonTemplateDownloaded: "JSONテンプレートをダウンロードしました。"
+    toastJsonTemplateDownloaded: "JSONテンプレートをダウンロードしました。",
+    toastNoChangesToSave: "保存する変更はありません。"
   },
 
   ko: {
@@ -714,7 +721,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "건너뛴 알 수 없는 열 ({count}): {cols}",
     toastJsonApplied: "{files}개 부품의 {cells}개 셀을 업데이트했습니다.",
     toastJsonNoMatch: "JSON에서 일치하는 부품이나 열을 찾을 수 없습니다.",
-    toastJsonTemplateDownloaded: "JSON 템플릿을 다운로드했습니다."
+    toastJsonTemplateDownloaded: "JSON 템플릿을 다운로드했습니다.",
+    toastNoChangesToSave: "저장할 변경사항이 없습니다."
   },
 
   zh: {
@@ -802,7 +810,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "已跳过的未知列 ({count})：{cols}",
     toastJsonApplied: "已更新 {files} 个零件中的 {cells} 个单元格。",
     toastJsonNoMatch: "在 JSON 中未找到匹配的零件或列。",
-    toastJsonTemplateDownloaded: "已下载 JSON 模板。"
+    toastJsonTemplateDownloaded: "已下载 JSON 模板。",
+    toastNoChangesToSave: "没有需要保存的更改。"
   },
 
   it: {
@@ -890,7 +899,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Colonne sconosciute ignorate ({count}): {cols}",
     toastJsonApplied: "Aggiornate {cells} cella/e in {files} componente/i.",
     toastJsonNoMatch: "Nessun componente o colonna corrispondente trovato nel JSON.",
-    toastJsonTemplateDownloaded: "Modello JSON scaricato."
+    toastJsonTemplateDownloaded: "Modello JSON scaricato.",
+    toastNoChangesToSave: "Nessuna modifica da salvare."
   },
 
   pt: {
@@ -978,7 +988,8 @@ const TRANSLATIONS = {
     jsonPreviewUnmatchedCols: "Colunas desconhecidas ignoradas ({count}): {cols}",
     toastJsonApplied: "{cells} célula(s) atualizada(s) em {files} peça(s).",
     toastJsonNoMatch: "Nenhuma peça ou coluna correspondente encontrada no JSON.",
-    toastJsonTemplateDownloaded: "Modelo JSON baixado."
+    toastJsonTemplateDownloaded: "Modelo JSON baixado.",
+    toastNoChangesToSave: "Nenhuma alteração para salvar."
   }
 };
 
