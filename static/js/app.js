@@ -1,15 +1,82 @@
-const STATE = {
-  folder: "",
-  files: [],
-  columns: [],
-  originalColumns: [],
-  deletedColumns: [],
-  selected: { row: null, colIndex: null },
-  isDirty: false,
+function createEmptyTabState() {
+  return {
+    folder: "",
+    folderInputVal: "",
+    files: [],
+    columns: [],
+    originalColumns: [],
+    deletedColumns: [],
+    selected: { row: null, colIndex: null },
+    isDirty: false,
+    importedMode: false
+  };
+}
+
+const TABS = {
+  sldprt: createEmptyTabState(),
+  sldasm: createEmptyTabState()
+};
+let ACTIVE_TAB = "sldprt";
+let STATE = TABS.sldprt;
+
+const GLOBAL_UI = {
   swInstalled: null, // null = checking, true = ready, false = missing
   dragRowIdx: null,
-  dragColIdx: null
+  dragColIdx: null,
+  copyMode: null // { sourceRow, colIndex, colName }
 };
+
+function getActiveExt() {
+  return ACTIVE_TAB === "sldasm" ? ".SLDASM" : ".SLDPRT";
+}
+
+function updateTabDirtyIndicators() {
+  document.querySelectorAll(".doc-tab").forEach((btn) => {
+    const tabKey = btn.dataset.tab;
+    const isActive = tabKey === ACTIVE_TAB;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+
+    let dot = btn.querySelector(".doc-tab-dot");
+    const dirty = Boolean(TABS[tabKey] && TABS[tabKey].isDirty);
+    if (dirty && !dot) {
+      dot = document.createElement("span");
+      dot.className = "doc-tab-dot";
+      btn.appendChild(dot);
+    } else if (!dirty && dot) {
+      dot.remove();
+    }
+  });
+}
+
+function switchDocTab(tabKey) {
+  if (!TABS[tabKey] || tabKey === ACTIVE_TAB) return;
+  if (GLOBAL_UI.copyMode) {
+    cancelCopyMode();
+  }
+
+  const folderInput = document.getElementById("folderInput");
+  if (folderInput) {
+    STATE.folderInputVal = folderInput.value;
+  }
+
+  ACTIVE_TAB = tabKey;
+  STATE = TABS[tabKey];
+
+  if (folderInput) {
+    folderInput.value = STATE.folderInputVal || "";
+  }
+  const folderGroup = document.getElementById("folderGroup");
+  if (folderGroup) {
+    folderGroup.classList.toggle("hidden-control", Boolean(STATE.importedMode));
+  }
+
+  updateTabDirtyIndicators();
+  updateActiveInfo();
+  renderTable();
+  updateStatusSummary();
+  updateActionButtons();
+}
 
 let _confirmResolver = null;
 let _lastServerLangVersion = 0;
@@ -53,15 +120,17 @@ function recalculateDirty() {
   const hasColReorder = areColumnsReordered();
   STATE.isDirty = hasModFiles || hasDelCols || hasColReorder;
   updateStatusSummary();
+  updateTabDirtyIndicators();
 }
 
 function markDirty(dirty = true) {
   STATE.isDirty = dirty;
   updateStatusSummary();
+  updateTabDirtyIndicators();
 }
 
 window.addEventListener("beforeunload", (e) => {
-  if (!STATE.isDirty) return;
+  if (!TABS.sldprt.isDirty && !TABS.sldasm.isDirty) return;
   e.preventDefault();
   e.returnValue = t("beforeUnload");
   return e.returnValue;
@@ -119,7 +188,7 @@ function setLanguage(langCode, syncToServer = true) {
   }
 
   // Requirement: If SolidWorks is NOT installed, popup must immediately appear in the newly selected language
-  if (STATE.swInstalled === false) {
+  if (GLOBAL_UI.swInstalled === false) {
     showSwMissingModal();
   }
 
@@ -173,10 +242,10 @@ function updateSwPill() {
   if (!pill || !text) return;
 
   pill.classList.remove("checking", "ready", "missing");
-  if (STATE.swInstalled === true) {
+  if (GLOBAL_UI.swInstalled === true) {
     pill.classList.add("ready");
     text.textContent = t("swReady");
-  } else if (STATE.swInstalled === false) {
+  } else if (GLOBAL_UI.swInstalled === false) {
     pill.classList.add("missing");
     text.textContent = t("swMissingPill");
   } else {
@@ -195,7 +264,7 @@ function showSwMissingModal() {
 }
 
 function handleSwPillClick() {
-  if (STATE.swInstalled === false) {
+  if (GLOBAL_UI.swInstalled === false) {
     showSwMissingModal();
   } else {
     checkSolidWorks(false);
@@ -203,20 +272,20 @@ function handleSwPillClick() {
 }
 
 async function checkSolidWorks(showPopupIfMissing = true) {
-  STATE.swInstalled = null;
+  GLOBAL_UI.swInstalled = null;
   updateSwPill();
   try {
     const res = await fetch("/api/check-solidworks");
     const data = await res.json();
-    STATE.swInstalled = Boolean(data.installed);
+    GLOBAL_UI.swInstalled = Boolean(data.installed);
     updateSwPill();
-    if (!STATE.swInstalled && showPopupIfMissing) {
+    if (!GLOBAL_UI.swInstalled && showPopupIfMissing) {
       showSwMissingModal();
-    } else if (STATE.swInstalled) {
+    } else if (GLOBAL_UI.swInstalled) {
       closeModal("swModal");
     }
   } catch {
-    STATE.swInstalled = false;
+    GLOBAL_UI.swInstalled = false;
     updateSwPill();
     if (showPopupIfMissing) {
       showSwMissingModal();
@@ -284,11 +353,13 @@ function updateStatusSummary() {
     ? t("statusSummary", {
         folder: STATE.folder,
         files: STATE.files.length,
-        cols: STATE.columns.length
+        cols: STATE.columns.length,
+        ext: getActiveExt()
       })
     : t("statusSummaryNoFolder", {
         files: STATE.files.length,
-        cols: STATE.columns.length
+        cols: STATE.columns.length,
+        ext: getActiveExt()
       });
 
   const parts = [escapeHtml(base)];
@@ -362,13 +433,13 @@ async function scanFolder(isAutoStartup = false) {
     const res = await fetch("/api/scan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder })
+      body: JSON.stringify({ folder, doc_type: ACTIVE_TAB })
     });
     const data = await res.json();
     if (!res.ok) {
       showToast(data.error || t("toastScanErr"), "error");
       if (data.sw_missing) {
-        STATE.swInstalled = false;
+        GLOBAL_UI.swInstalled = false;
         updateSwPill();
         showSwMissingModal();
       }
@@ -376,6 +447,7 @@ async function scanFolder(isAutoStartup = false) {
     }
 
     STATE.folder = data.folder || "";
+    STATE.folderInputVal = folderInput.value;
     STATE.columns = data.columns || [];
     STATE.originalColumns = [...STATE.columns];
     STATE.files = (data.files || []).map((f) => ({
@@ -385,6 +457,8 @@ async function scanFolder(isAutoStartup = false) {
     STATE.deletedColumns = [];
     STATE.selected = { row: null, colIndex: null };
     STATE.isDirty = false;
+
+    updateTabDirtyIndicators();
 
     updateActiveInfo();
     renderTable();
@@ -416,7 +490,7 @@ async function importParts() {
     const browseRes = await fetch("/api/browse-files", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: t("btnImport") })
+      body: JSON.stringify({ title: t("btnImport"), doc_type: ACTIVE_TAB })
     });
     const browseData = await browseRes.json();
     if (!browseRes.ok || browseData.cancelled || !browseData.filepaths?.length) {
@@ -433,13 +507,13 @@ async function importParts() {
     const res = await fetch("/api/import-files", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filepaths })
+      body: JSON.stringify({ filepaths, doc_type: ACTIVE_TAB })
     });
     const data = await res.json();
     if (!res.ok) {
       showToast(data.error || t("toastScanErr"), "error");
       if (data.sw_missing) {
-        STATE.swInstalled = false;
+        GLOBAL_UI.swInstalled = false;
         updateSwPill();
         showSwMissingModal();
       }
@@ -447,6 +521,7 @@ async function importParts() {
     }
 
     // Hide folder input and Scan Folder button once individual import is used
+    STATE.importedMode = true;
     const folderGroup = document.getElementById("folderGroup");
     if (folderGroup) {
       folderGroup.classList.add("hidden-control");
@@ -601,25 +676,129 @@ function fillDownColumn(colIndex) {
     return;
   }
 
-  const startRow = STATE.selected.row;
-  const sourceVal = STATE.files[startRow].props[colName] ?? "";
-  let count = 0;
-
-  for (let r = startRow + 1; r < STATE.files.length; r++) {
-    STATE.files[r].props[colName] = sourceVal;
-    const inp = document.querySelector(`input[data-r="${r}"][data-c="${colIndex}"]`);
-    if (inp) inp.value = sourceVal;
-    updateRowModifiedVisual(r);
-    count++;
+  if (STATE.files.length <= 1) {
+    showToast(t("toastAlreadyBottom"), "error");
+    return;
   }
 
-  if (count === 0) {
-    showToast(t("toastAlreadyBottom"), "error");
-  } else {
-    recalculateDirty();
-    showToast(t("toastFilledDown", { val: sourceVal, count }), "success");
+  const sourceRow = STATE.selected.row;
+  const sourceVal = STATE.files[sourceRow]?.props?.[colName] ?? "";
+
+  GLOBAL_UI.copyMode = { sourceRow, colIndex, colName };
+  document.body.classList.add("copy-mode-active");
+
+  const bar = document.getElementById("copyModeBar");
+  const badge = document.getElementById("copyModeColBadge");
+  const hint = document.getElementById("copyModeHintText");
+  const cancelTxt = document.getElementById("copyModeCancelText");
+  if (badge) badge.textContent = colName;
+  if (hint) {
+    hint.textContent = t("copyModeHint", {
+      row: sourceRow + 1,
+      val: sourceVal || '""'
+    });
+  }
+  if (cancelTxt) cancelTxt.textContent = t("btnCancel");
+  if (bar) bar.style.display = "flex";
+
+  const table = document.querySelector("#tableContainer table");
+  if (table) {
+    table.querySelectorAll("thead tr.header-row th, thead tr.action-row th").forEach((th) => {
+      const cAttr = th.dataset.c;
+      if (cAttr !== undefined && Number(cAttr) === colIndex) {
+        th.classList.add("copy-active-col");
+      } else {
+        th.classList.add("copy-dimmed");
+      }
+    });
+
+    table.querySelectorAll("tbody tr").forEach((tr) => {
+      const rIdx = Number(tr.dataset.r);
+      tr.querySelectorAll("td").forEach((td) => {
+        const cAttr = td.dataset.c;
+        if (cAttr !== undefined && Number(cAttr) === colIndex) {
+          td.classList.add("copy-active-col");
+          if (rIdx === sourceRow) {
+            td.classList.add("copy-source-cell");
+          }
+        } else {
+          td.classList.add("copy-dimmed");
+        }
+      });
+    });
   }
 }
+
+function previewCopyRange(hoverRow) {
+  if (!GLOBAL_UI.copyMode) return;
+  const { sourceRow, colIndex } = GLOBAL_UI.copyMode;
+  const minR = Math.min(sourceRow, hoverRow);
+  const maxR = Math.max(sourceRow, hoverRow);
+
+  document
+    .querySelectorAll(`#tableContainer td[data-c="${colIndex}"]`)
+    .forEach((td) => {
+      const r = Number(td.dataset.r);
+      td.classList.toggle("copy-range-preview", r >= minR && r <= maxR);
+    });
+}
+
+function applyCopyModeToRow(targetRow) {
+  if (!GLOBAL_UI.copyMode) return;
+  const { sourceRow, colIndex, colName } = GLOBAL_UI.copyMode;
+  const sourceVal = STATE.files[sourceRow]?.props?.[colName] ?? "";
+  const minR = Math.min(sourceRow, targetRow);
+  const maxR = Math.max(sourceRow, targetRow);
+
+  let count = 0;
+  for (let r = minR; r <= maxR; r++) {
+    if (r === sourceRow) continue;
+    if ((STATE.files[r].props[colName] ?? "") !== sourceVal) {
+      STATE.files[r].props[colName] = sourceVal;
+      const inp = document.querySelector(`input[data-r="${r}"][data-c="${colIndex}"]`);
+      if (inp) inp.value = sourceVal;
+      updateRowModifiedVisual(r);
+      count++;
+    }
+  }
+
+  cancelCopyMode();
+
+  if (count > 0) {
+    recalculateDirty();
+    showToast(t("toastCopiedRange", { val: sourceVal, count }), "success");
+  } else {
+    showToast(t("toastNoChangesToSave"), "success");
+  }
+}
+
+function cancelCopyMode() {
+  if (!GLOBAL_UI.copyMode) return;
+  GLOBAL_UI.copyMode = null;
+  document.body.classList.remove("copy-mode-active");
+
+  const bar = document.getElementById("copyModeBar");
+  if (bar) bar.style.display = "none";
+
+  document
+    .querySelectorAll(
+      "#tableContainer .copy-dimmed, #tableContainer .copy-active-col, #tableContainer .copy-source-cell, #tableContainer .copy-range-preview"
+    )
+    .forEach((el) => {
+      el.classList.remove(
+        "copy-dimmed",
+        "copy-active-col",
+        "copy-source-cell",
+        "copy-range-preview"
+      );
+    });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && GLOBAL_UI.copyMode) {
+    cancelCopyMode();
+  }
+});
 
 function updateRowModifiedVisual(rowIdx) {
   const tr = document.querySelector(`tbody tr[data-r="${rowIdx}"]`);
@@ -686,7 +865,7 @@ async function openPartInSolidWorks(rowIdx, event) {
     if (!res.ok) {
       showToast(t("toastOpenSwErr", { msg: data.error || "Error" }), "error");
       if (data.sw_missing) {
-        STATE.swInstalled = false;
+        GLOBAL_UI.swInstalled = false;
         updateSwPill();
         showSwMissingModal();
       }
@@ -702,9 +881,10 @@ async function openPartInSolidWorks(rowIdx, event) {
 
 function renderTable() {
   const container = document.getElementById("tableContainer");
+  const ext = getActiveExt();
   if (STATE.files.length === 0) {
     container.innerHTML = `<div class="empty-state"><h3>${escapeHtml(
-      t("emptyNoFiles")
+      t("emptyNoFiles", { ext })
     )}</h3></div>`;
     return;
   }
@@ -713,7 +893,7 @@ function renderTable() {
 
   html += `<tr class="header-row">
     <th class="col-index">#</th>
-    <th class="col-file">${escapeHtml(t("colFileHeader"))}</th>`;
+    <th class="col-file">${escapeHtml(t("colFileHeader", { ext }))}</th>`;
 
   STATE.columns.forEach((col, cIdx) => {
     html += `<th class="draggable-col" draggable="true" data-c="${cIdx}">
@@ -731,20 +911,20 @@ function renderTable() {
   html += `</tr>`;
 
   html += `<tr class="action-row">
-    <th class="col-index">↓</th>
+    <th class="col-index">↕</th>
     <th class="col-file" style="text-align:left; font-weight:400; font-size:11px; color:#94a3b8; padding-left:10px;">
       ${escapeHtml(t("actionHint"))}
     </th>`;
 
   STATE.columns.forEach((col, cIdx) => {
-    html += `<th>
+    html += `<th data-c="${cIdx}">
       <button type="button" class="btn-fill-down" title="${escapeHtml(
         t("fillDownTitle")
       )}" onclick="fillDownColumn(${cIdx})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <line x1="12" y1="4" x2="12" y2="18"></line>
-          <polyline points="6 12 12 18 18 12"></polyline>
-          <line x1="5" y1="21" x2="19" y2="21"></line>
+          <path d="M12 3v18"></path>
+          <polyline points="7 8 12 3 17 8"></polyline>
+          <polyline points="7 16 12 21 17 16"></polyline>
         </svg>
         ${escapeHtml(t("btnFillDown"))}
       </button>
@@ -830,6 +1010,23 @@ function attachTableEvents(container) {
   const tbody = container.querySelector("tbody");
   const headerRow = container.querySelector("thead tr.header-row");
 
+  // Range Copy Mode hover & click inside active column
+  tbody.addEventListener("mouseover", (e) => {
+    if (!GLOBAL_UI.copyMode) return;
+    const td = e.target.closest("td.copy-active-col");
+    if (!td) return;
+    previewCopyRange(Number(td.dataset.r));
+  });
+
+  tbody.addEventListener("click", (e) => {
+    if (!GLOBAL_UI.copyMode) return;
+    const td = e.target.closest("td.copy-active-col");
+    if (!td) return;
+    e.preventDefault();
+    e.stopPropagation();
+    applyCopyModeToRow(Number(td.dataset.r));
+  });
+
   // Cell Focus & Input
   tbody.addEventListener("focusin", (e) => {
     const inp = e.target.closest("input.cell-input");
@@ -874,8 +1071,8 @@ function attachTableEvents(container) {
   tbody.querySelectorAll(".row-drag-cell").forEach((handle) => {
     handle.addEventListener("dragstart", (e) => {
       const rIdx = Number(handle.dataset.r);
-      STATE.dragRowIdx = rIdx;
-      STATE.dragColIdx = null;
+      GLOBAL_UI.dragRowIdx = rIdx;
+      GLOBAL_UI.dragColIdx = null;
       const tr = handle.closest("tr");
       if (tr) {
         tr.classList.add("dragging-row");
@@ -886,7 +1083,7 @@ function attachTableEvents(container) {
     });
 
     handle.addEventListener("dragend", () => {
-      STATE.dragRowIdx = null;
+      GLOBAL_UI.dragRowIdx = null;
       tbody.querySelectorAll("tr").forEach((tr) => {
         tr.classList.remove("dragging-row", "drag-over-top", "drag-over-bottom");
       });
@@ -895,7 +1092,7 @@ function attachTableEvents(container) {
 
   tbody.querySelectorAll("tr").forEach((tr) => {
     tr.addEventListener("dragover", (e) => {
-      if (STATE.dragRowIdx === null) return;
+      if (GLOBAL_UI.dragRowIdx === null) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       const rect = tr.getBoundingClientRect();
@@ -909,14 +1106,14 @@ function attachTableEvents(container) {
     });
 
     tr.addEventListener("drop", (e) => {
-      if (STATE.dragRowIdx === null) return;
+      if (GLOBAL_UI.dragRowIdx === null) return;
       e.preventDefault();
-      const fromIdx = STATE.dragRowIdx;
+      const fromIdx = GLOBAL_UI.dragRowIdx;
       const targetIdx = Number(tr.dataset.r);
       const rect = tr.getBoundingClientRect();
       const insertAfter = e.clientY >= rect.top + rect.height / 2;
 
-      STATE.dragRowIdx = null;
+      GLOBAL_UI.dragRowIdx = null;
       tr.classList.remove("drag-over-top", "drag-over-bottom");
 
       if (fromIdx === targetIdx) return;
@@ -951,22 +1148,22 @@ function attachTableEvents(container) {
         return;
       }
       const cIdx = Number(th.dataset.c);
-      STATE.dragColIdx = cIdx;
-      STATE.dragRowIdx = null;
+      GLOBAL_UI.dragColIdx = cIdx;
+      GLOBAL_UI.dragRowIdx = null;
       th.classList.add("dragging-col");
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("text/plain", `col:${cIdx}`);
     });
 
     th.addEventListener("dragend", () => {
-      STATE.dragColIdx = null;
+      GLOBAL_UI.dragColIdx = null;
       headerRow.querySelectorAll("th.draggable-col").forEach((el) => {
         el.classList.remove("dragging-col", "drag-over-left", "drag-over-right");
       });
     });
 
     th.addEventListener("dragover", (e) => {
-      if (STATE.dragColIdx === null) return;
+      if (GLOBAL_UI.dragColIdx === null) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       const rect = th.getBoundingClientRect();
@@ -980,14 +1177,14 @@ function attachTableEvents(container) {
     });
 
     th.addEventListener("drop", (e) => {
-      if (STATE.dragColIdx === null) return;
+      if (GLOBAL_UI.dragColIdx === null) return;
       e.preventDefault();
-      const fromIdx = STATE.dragColIdx;
+      const fromIdx = GLOBAL_UI.dragColIdx;
       const targetIdx = Number(th.dataset.c);
       const rect = th.getBoundingClientRect();
       const insertRight = e.clientX >= rect.left + rect.width / 2;
 
-      STATE.dragColIdx = null;
+      GLOBAL_UI.dragColIdx = null;
       th.classList.remove("drag-over-left", "drag-over-right");
 
       if (fromIdx === targetIdx) return;
@@ -1122,7 +1319,7 @@ async function executeSave(targetFiles, isFullSave) {
     if (!res.ok) {
       showToast(data.error || t("toastSaveErr"), "error");
       if (data.sw_missing) {
-        STATE.swInstalled = false;
+        GLOBAL_UI.swInstalled = false;
         updateSwPill();
         showSwMissingModal();
       }

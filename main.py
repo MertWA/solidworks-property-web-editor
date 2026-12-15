@@ -152,8 +152,16 @@ def api_browse_folder():
 @app.route("/api/browse-files", methods=["POST"])
 def api_browse_files():
     data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "Select .SLDPRT File(s)").strip()
+    doc_type = str(data.get("doc_type") or "sldprt").strip().lower()
+    is_asm = doc_type == "sldasm"
+    default_title = "Select .SLDASM File(s)" if is_asm else "Select .SLDPRT File(s)"
+    title = (data.get("title") or default_title).strip()
     initial_dir = str(BASE_DIR)
+    filetypes = (
+        [("SolidWorks Assembly", "*.sldasm"), ("All Files", "*.*")]
+        if is_asm
+        else [("SolidWorks Part", "*.sldprt"), ("All Files", "*.*")]
+    )
 
     with _DIALOG_LOCK:
         root = tk.Tk()
@@ -165,7 +173,7 @@ def api_browse_files():
                 parent=root,
                 initialdir=initial_dir,
                 title=title,
-                filetypes=[("SolidWorks Part", "*.sldprt"), ("All Files", "*.*")],
+                filetypes=filetypes,
             )
         finally:
             root.destroy()
@@ -181,17 +189,19 @@ def api_browse_files():
 def api_import_files():
     data = request.get_json(silent=True) or {}
     raw_paths = data.get("filepaths") or []
+    doc_type = str(data.get("doc_type") or "sldprt").strip().lower()
+    target_ext = ".sldasm" if doc_type == "sldasm" else ".sldprt"
     if not raw_paths:
         return jsonify({"error": "No files selected."}), 400
 
     valid_paths = []
     for rp in raw_paths:
         p = Path(str(rp).strip().strip('"').strip("'"))
-        if p.is_file() and p.suffix.lower() == ".sldprt" and not p.name.startswith("~$"):
+        if p.is_file() and p.suffix.lower() == target_ext and not p.name.startswith("~$"):
             valid_paths.append(p.resolve())
 
     if not valid_paths:
-        return jsonify({"error": "No valid .SLDPRT files found in selection."}), 400
+        return jsonify({"error": f"No valid {target_ext.upper()} files found in selection."}), 400
 
     try:
         sw = get_sw_app()
@@ -240,22 +250,24 @@ def api_import_files():
 def api_scan():
     data = request.get_json(silent=True) or {}
     raw_folder = (data.get("folder") or "").strip().strip('"').strip("'")
+    doc_type = str(data.get("doc_type") or "sldprt").strip().lower()
+    target_ext = ".sldasm" if doc_type == "sldasm" else ".sldprt"
     target_dir = Path(raw_folder) if raw_folder else BASE_DIR
 
     if not target_dir.exists() or not target_dir.is_dir():
         return jsonify({"error": f"Folder not found: {target_dir}"}), 400
 
-    sldprt_files = sorted(
+    sw_files = sorted(
         [
             p.name
             for p in target_dir.iterdir()
             if p.is_file()
-            and p.suffix.lower() == ".sldprt"
+            and p.suffix.lower() == target_ext
             and not p.name.startswith("~$")
         ]
     )
 
-    if not sldprt_files:
+    if not sw_files:
         return jsonify({
             "folder": str(target_dir.resolve()),
             "files": [],
@@ -276,7 +288,7 @@ def api_scan():
     files_result = []
     read_errors = []
 
-    for fname in sldprt_files:
+    for fname in sw_files:
         full_path = str((target_dir / fname).resolve())
         props, err = read_part_properties(sw, full_path)
 

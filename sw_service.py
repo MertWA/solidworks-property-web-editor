@@ -17,10 +17,18 @@ except ImportError:
 
 # SolidWorks Constants
 SW_DOC_PART = 1
+SW_DOC_ASSEMBLY = 2
 SW_OPEN_SILENT = 1
 SW_SAVE_SILENT = 1
 SW_CUSTOM_INFO_TEXT = 30
 SW_ADD_REPLACE = 1  # swCustomPropertyReplaceValue
+
+
+def _get_sw_doc_type(filepath: str) -> int:
+    """Returns SolidWorks document type constant for .SLDPRT or .SLDASM."""
+    if os.path.splitext(filepath)[1].lower() == ".sldasm":
+        return SW_DOC_ASSEMBLY
+    return SW_DOC_PART
 
 
 def check_solidworks_installed() -> dict:
@@ -155,10 +163,11 @@ def _open_or_get_part_doc(sw, filepath: str, silent: bool = True) -> tuple[objec
     errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
     warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
     open_opts = SW_OPEN_SILENT if silent else 0
+    doc_type = _get_sw_doc_type(filepath)
 
     model = sw.OpenDoc6(
         filepath,
-        SW_DOC_PART,
+        doc_type,
         open_opts,
         "",
         errors,

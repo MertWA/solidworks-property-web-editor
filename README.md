@@ -1,6 +1,6 @@
 # SW Property Studio (`v0.0.1`)
 
-A modern, local web-based batch custom property editor for **SolidWorks `.SLDPRT`** part files.
+A modern, local web-based batch custom property editor for **SolidWorks `.SLDPRT`** part and **`.SLDASM`** assembly files.
 
 - **Repository**: [https://github.com/MertWA/solidworks-property-web-editor](https://github.com/MertWA/solidworks-property-web-editor)
 - **Quick Download (Windows `.exe`)**: [**Download SWPropertyStudio.exe (v0.0.1)**](https://github.com/MertWA/solidworks-property-web-editor/raw/main/SWPropertyStudio.exe)
@@ -9,10 +9,13 @@ A modern, local web-based batch custom property editor for **SolidWorks `.SLDPRT
 
 ## Features
 
-- **Batch `.SLDPRT` Property Editing**: Scan any folder (or browse via native OS folder picker) to view and edit Custom Properties in a spreadsheet-like grid.
-- **Individual Part Import**: Import individual or multiple `.SLDPRT` files from different directories without clearing already-loaded parts.
-- **Drag & Drop Reordering**: Reorder both **rows** (parts) and **columns** (properties) via drag-and-drop. Saving updates the custom property row order inside the SolidWorks part files to match your column order.
-- **Fill Down**: Copy a selected cell's value to all rows below in the same column with one click.
+- **Parts & Assemblies Tabs (`.SLDPRT` / `.SLDASM`)**: Switch seamlessly between **Parts (`.SLDPRT`)** and **Assemblies (`.SLDASM`)** tabs. Both tabs share the exact same dynamic spreadsheet engine while keeping independent workspaces.
+- **Batch Property Editing**: Scan any folder (or browse via native OS folder picker) to view and edit Custom Properties in a spreadsheet-like grid.
+- **Individual File Import**: Import individual or multiple `.SLDPRT` / `.SLDASM` files from different directories without clearing already-loaded items.
+- **Quick Row Actions**: Each row provides quick buttons to **Copy Full Path**, **Show in Folder (Explorer)**, and **Open Directly in SolidWorks**.
+- **Drag & Drop Reordering**: Reorder both **rows** and **columns** (properties) via drag-and-drop. Saving updates the custom property row order inside the SolidWorks files to match your column order.
+- **Interactive Range Copy Mode (Up & Down)**: Select a cell and click **Copy** to enter focused Range Copy Mode—the active column stays highlighted while everything else dims—then click any target cell above or below in that column to copy the value across the selected range (or press **Cancel / `Esc`** to abort).
+- **JSON Bulk Fill**: Paste JSON or upload a `.json` file to populate cells in bulk with case-insensitive part and column matching, plus a downloadable JSON template.
 - **Smart Save Scope**: When only a subset of loaded parts is modified (e.g., 2 out of 10), choose between **Save Modified Only** or **Save All**.
 - **SolidWorks Installation Check**: Automatically checks on startup whether SolidWorks is installed on the machine and displays a localized requirement modal if missing.
 - **11-Language UI**: Defaults to **English** (`en`), with instant switching to **Türkçe**, **Русский**, **Español**, **Français**, **Deutsch**, **日本語**, **한국어**, **中文**, **Italiano**, and **Português**.

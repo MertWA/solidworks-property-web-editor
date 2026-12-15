@@ -19,7 +19,16 @@
         </svg>
       </div>
       <span class="brand-title" data-i18n="brandTitle">SW Property Studio</span>
-      <span class="badge">.SLDPRT</span>
+      <div class="doc-tabs" id="docTabs" role="tablist">
+        <button type="button" class="doc-tab active" data-tab="sldprt" onclick="switchDocTab('sldprt')" role="tab" aria-selected="true">
+          <span>.SLDPRT</span>
+          <span class="doc-tab-sub" data-i18n="tabParts">Parts</span>
+        </button>
+        <button type="button" class="doc-tab" data-tab="sldasm" onclick="switchDocTab('sldasm')" role="tab" aria-selected="false">
+          <span>.SLDASM</span>
+          <span class="doc-tab-sub" data-i18n="tabAssemblies">Assemblies</span>
+        </button>
+      </div>
       <span class="version-badge">v0.0.1</span>
       <button type="button" id="swStatusPill" class="sw-pill checking" onclick="handleSwPillClick()" title="SolidWorks Status">
         <span class="sw-dot"></span>
@@ -105,10 +114,23 @@
           <line x1="16" y1="17" x2="8" y2="17"/>
         </svg>
       </div>
-      <h3 data-i18n="emptyTitle">Load .SLDPRT Part Files</h3>
-      <p data-i18n="emptyDesc">Leave the folder field empty and click Scan Folder to inspect the current directory, or enter a custom path.</p>
+      <h3 id="emptyStateTitle" data-i18n="emptyTitle">Load .SLDPRT Part Files</h3>
+      <p id="emptyStateDesc" data-i18n="emptyDesc">Leave the folder field empty and click Scan Folder to inspect the current directory, or enter a custom path.</p>
     </div>
   </main>
+
+  <!-- Range Copy Mode Backdrop & Banner -->
+  <div class="copy-mode-backdrop" id="copyModeBackdrop"></div>
+  <div class="copy-mode-bar" id="copyModeBar" style="display:none;">
+    <div class="copy-mode-info">
+      <span class="copy-mode-badge" id="copyModeColBadge"></span>
+      <span id="copyModeHintText"></span>
+    </div>
+    <button type="button" class="btn-copy-cancel" onclick="cancelCopyMode()" title="Cancel (Esc)">
+      <span id="copyModeCancelText">Cancel</span>
+      <span class="copy-cancel-x">✕</span>
+    </button>
+  </div>
 
   <footer class="app-footer">
     <a href="https://asmeyazilim.com" target="_blank" rel="noopener noreferrer" class="asme-link">

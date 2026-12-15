@@ -949,3 +949,164 @@ td.selected-cell input.cell-input {
 .toast.error {
   border-left: 4px solid var(--danger);
 }
+
+/* Document Type Tabs (.SLDPRT / .SLDASM) */
+.doc-tabs {
+  display: inline-flex;
+  align-items: center;
+  background: #0d131f;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.doc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.doc-tab:hover {
+  color: #e2e8f0;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.doc-tab.active {
+  background: rgba(56, 189, 248, 0.16);
+  color: #58a6ff;
+  border-color: rgba(88, 166, 255, 0.45);
+}
+
+.doc-tab-sub {
+  font-weight: 500;
+  font-size: 11px;
+  opacity: 0.82;
+}
+
+.doc-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fbbf24;
+  display: inline-block;
+}
+
+/* Range Copy Mode */
+.copy-mode-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 9, 15, 0.78);
+  backdrop-filter: blur(2px);
+  z-index: 40;
+}
+
+body.copy-mode-active .copy-mode-backdrop {
+  display: block;
+}
+
+body.copy-mode-active .table-wrapper {
+  position: relative;
+  z-index: 50;
+}
+
+.copy-mode-bar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #0f172a;
+  border: 1px solid #38bdf8;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(56, 189, 248, 0.25);
+  border-radius: 10px;
+  padding: 9px 14px;
+  color: #e2e8f0;
+  font-size: 13px;
+  max-width: 90vw;
+}
+
+.copy-mode-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.copy-mode-badge {
+  background: rgba(56, 189, 248, 0.2);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.btn-copy-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-copy-cancel:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fff;
+}
+
+body.copy-mode-active th.copy-dimmed,
+body.copy-mode-active td.copy-dimmed {
+  opacity: 0.16;
+  pointer-events: none;
+  filter: grayscale(0.75);
+}
+
+body.copy-mode-active th.copy-active-col {
+  background: #172554 !important;
+  color: #93c5fd;
+  border-color: #38bdf8;
+  pointer-events: none;
+}
+
+body.copy-mode-active td.copy-active-col {
+  background: rgba(15, 23, 42, 0.96);
+  cursor: pointer;
+}
+
+body.copy-mode-active td.copy-active-col input.cell-input {
+  pointer-events: none;
+  cursor: pointer;
+}
+
+body.copy-mode-active td.copy-source-cell {
+  background: rgba(56, 189, 248, 0.24) !important;
+  outline: 2px solid #38bdf8;
+  outline-offset: -2px;
+}
+
+body.copy-mode-active td.copy-range-preview {
+  background: rgba(59, 130, 246, 0.22) !important;
+  box-shadow: inset 2px 0 0 #60a5fa, inset -2px 0 0 #60a5fa;
+}
